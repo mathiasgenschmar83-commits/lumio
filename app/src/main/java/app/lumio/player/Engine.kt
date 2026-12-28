@@ -4,15 +4,21 @@ import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.C
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -21,26 +27,35 @@ import app.lumio.data.Prefs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Robuster Player: adaptive Bitrate, vorsichtiges Hochschalten, Stall-Watchdog (senkt Qualitaet),
- * endloser Retry mit Backoff, sofortiger Neuversuch bei zurueckkehrendem Netz,
- * Wiederaufnahme an der letzten Stelle.
+ * Selbstheilender Player.
+ *  - adaptive Bitrate mit vorsichtigem Hochschalten
+ *  - Qualitaetsleiter (1080/720/480/360): bei Stocken eine Stufe runter, nach stabiler Wiedergabe schrittweise wieder hoch
+ *  - Eskalations-Strategie bei Fehlern: Neuversuch -> Qualitaet runter -> Format wechseln (HLS <-> TS)
+ *    -> Bildverbesserung aus -> niedrigste Bitrate erzwingen -> von vorn, mit Backoff und Sofortversuch bei Netz-Rueckkehr
+ *  - merkt sich pro Server, welches Format funktioniert hat
+ *  - Wiederaufnahme an der letzten Stelle
+ *  - leichte Bildaufbereitung (Kontrast/Farbe), die sich bei Ueberlastung (verworfene Frames) selbst abschaltet
  */
 class Engine(private val ctx: Context, private val prefs: Prefs) {
     val status = MutableStateFlow("")
     private val h = Handler(Looper.getMainLooper())
     private val lowRam = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
         .let { it.isLowRamDevice || it.memoryClass <= 96 }
+    private val strongDevice = !lowRam && Runtime.getRuntime().availableProcessors() >= 4
 
-    private val selector = DefaultTrackSelector(ctx, AdaptiveTrackSelection.Factory(15_000, 8_000, 25_000, 0.7f)).apply {
-        setParameters(buildUponParameters().apply { if (lowRam) setMaxVideoSize(1280, 720) })
-    }
+    private val ladder = intArrayOf(Int.MAX_VALUE, 1080, 720, 480, 360)
+    private val baseLevel = if (lowRam) 2 else 0
+    private var level = baseLevel
+    private var forceLowest = false
+
+    private val selector = DefaultTrackSelector(ctx, AdaptiveTrackSelection.Factory(15_000, 8_000, 25_000, 0.7f))
     private val http = DefaultHttpDataSource.Factory()
         .setUserAgent("Lumio/1.0")
         .setConnectTimeoutMs(8_000)
         .setReadTimeoutMs(8_000)
         .setAllowCrossProtocolRedirects(true)
 
-    val player: ExoPlayer = ExoPlayer.Builder(ctx)
+    val player: ExoPlayer = ExoPlayer.Builder(ctx, DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
         .setTrackSelector(selector)
         .setMediaSourceFactory(DefaultMediaSourceFactory(http))
         .setLoadControl(
@@ -55,10 +70,16 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     private var lastPos = 0L
     private var attempt = 0
     private var retryPending = false
-    private var capped = false
     private var bufferingSince = 0L
     private var stableSince = 0L
+    private var lastStep = 0L
     private var saveTick = 0
+    private var enhanceOn = false
+    private var dropStrikes = 0
+
+    private val enhanceEffects: List<Effect> by lazy {
+        listOf(Contrast(0.10f), HslAdjustment.Builder().adjustSaturation(10f).build())
+    }
 
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val retryRun = Runnable { resume() }
@@ -80,18 +101,21 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                             lastPos = player.currentPosition
                             if (++saveTick % 5 == 0) prefs.setPos(url, lastPos)
                         }
-                        attempt = 0
                         if (!retryPending) status.value = ""
+                        val stable = now - stableSince
+                        if (attempt > 0 && stable > 15_000) { rememberGoodFormat(); attempt = 0; forceLowest = false; applyQuality() }
+                        // nach 45 s Ruhe wieder eine Stufe hoeher
+                        if (level > baseLevel && stable > 45_000 && now - lastStep > 45_000) { level--; lastStep = now; applyQuality() }
                     }
-                    if (capped && now - stableSince > 60_000) setCap(false)
                 }
                 Player.STATE_BUFFERING -> {
                     stableSince = 0
                     if (bufferingSince == 0L) bufferingSince = now
-                    else if (now - bufferingSince > 30_000 && !retryPending) scheduleRetry()
-                    else if (now - bufferingSince > 12_000 && !capped) {
-                        setCap(true)
-                        status.value = "Schwache Leitung - Qualitaet gesenkt"
+                    val waited = now - bufferingSince
+                    if (waited > 30_000 && !retryPending) scheduleRetry()
+                    else if (waited > 6_000 && now - lastStep > 6_000 && level < ladder.size - 1) {
+                        level++; lastStep = now; applyQuality()
+                        status.value = "Schwache Leitung - Qualitaet angepasst"
                     }
                 }
                 else -> {}
@@ -112,6 +136,19 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                 scheduleRetry()
             }
         })
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                if (elapsedMs <= 0) return
+                val perSec = droppedFrames * 1000f / elapsedMs
+                if (perSec > 6f) {
+                    if (++dropStrikes >= 2) {   // Geraet ueberlastet: erst Bildverbesserung weg, dann Aufloesung runter
+                        dropStrikes = 0
+                        if (enhanceOn) setEnhance(false)
+                        else if (level < ladder.size - 1) { level++; lastStep = System.currentTimeMillis(); applyQuality() }
+                    }
+                } else dropStrikes = 0
+            }
+        })
         try { cm.registerDefaultNetworkCallback(net) } catch (_: Exception) {}
         h.post(tick)
     }
@@ -119,10 +156,19 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     fun play(item: Item) {
         url = item.url
         live = item.isLive
+        val host = Uri.parse(url).host ?: ""
+        // Format, das bei diesem Server zuletzt funktioniert hat
+        when (prefs.cache("fmt_$host")) {
+            "ts" -> if (live && url.endsWith(".m3u8")) url = url.removeSuffix(".m3u8") + ".ts"
+            "m3u8" -> if (live && url.endsWith(".ts")) url = url.removeSuffix(".ts") + ".m3u8"
+        }
         attempt = 0
         retryPending = false
         h.removeCallbacks(retryRun)
-        setCap(false)
+        level = baseLevel
+        forceLowest = false
+        applyQuality()
+        setEnhance(prefs.enhance == "on" || (prefs.enhance == "auto" && strongDevice))
         lastPos = if (live) 0 else prefs.pos(url)
         player.setMediaItem(MediaItem.fromUri(url), if (live || lastPos < 5000) C.TIME_UNSET else lastPos)
         player.prepare()
@@ -130,12 +176,25 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         status.value = if (!live && lastPos >= 5000) "Weiter bei ${lastPos / 60000} min" else ""
     }
 
+    private fun rememberGoodFormat() {
+        if (!live) return
+        val host = Uri.parse(url).host ?: return
+        prefs.putCache("fmt_$host", if (url.endsWith(".ts")) "ts" else "m3u8")
+    }
+
     private fun scheduleRetry() {
         if (retryPending) return
         retryPending = true
         attempt++
-        // Server ohne HLS-Unterstuetzung: nach 3 Fehlversuchen auf rohen MPEG-TS-Stream wechseln
-        if (live && attempt == 3 && url.endsWith(".m3u8")) url = url.removeSuffix(".m3u8") + ".ts"
+        // Eskalation: jeder Versuch probiert etwas Anderes
+        when ((attempt - 1) % 5) {
+            0 -> {}                                                    // einfach neu verbinden
+            1 -> if (level < ladder.size - 1) { level++; applyQuality() }  // niedrigere Qualitaet
+            2 -> if (live) url = if (url.endsWith(".m3u8")) url.removeSuffix(".m3u8") + ".ts"
+                              else if (url.endsWith(".ts")) url.removeSuffix(".ts") + ".m3u8" else url
+            3 -> setEnhance(false)                                     // Last vom Geraet nehmen
+            4 -> { forceLowest = true; level = ladder.size - 1; applyQuality() } // Notfall: kleinste Bitrate
+        }
         val delay = minOf(1000L shl minOf(attempt - 1, 4), 15_000L)
         status.value = "Verbindung wackelt - neuer Versuch $attempt"
         h.postDelayed(retryRun, delay)
@@ -149,15 +208,20 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         player.playWhenReady = true
     }
 
-    private fun setCap(on: Boolean) {
-        capped = on
+    private fun applyQuality() {
+        val hgt = ladder[level]
         selector.setParameters(
             selector.buildUponParameters().apply {
-                if (on) setMaxVideoSize(854, 480)
-                else if (lowRam) setMaxVideoSize(1280, 720)
-                else clearVideoSizeConstraints()
+                if (hgt == Int.MAX_VALUE) clearVideoSizeConstraints() else setMaxVideoSize(hgt * 16 / 9, hgt)
+                setForceLowestBitrate(forceLowest)
             }
         )
+    }
+
+    private fun setEnhance(on: Boolean) {
+        if (enhanceOn == on) return
+        enhanceOn = on
+        try { player.setVideoEffects(if (on) enhanceEffects else emptyList()) } catch (_: Exception) { enhanceOn = false }
     }
 
     fun release() {

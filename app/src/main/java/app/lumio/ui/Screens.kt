@@ -90,6 +90,12 @@ fun SetupScreen(vm: AppVM) {
             Text("Optional fuer Startseite & Bewertungen", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
             Field(tmdb, { tmdb = it }, "TMDB-Key (aktuelle Trends)")
             Field(omdb, { omdb = it }, "OMDb-Key (IMDb-Wertung)")
+            var enh by remember { mutableStateOf(p.enhance) }
+            Spacer(Modifier.height(10.dp))
+            Pill("Bildverbesserung: " + when (enh) { "on" -> "An"; "off" -> "Aus"; else -> "Auto (nur wenn das Geraet es schafft)" }) {
+                enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
+                p.enhance = enh
+            }
             err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(20.dp))
             Pill(if (loading) "Verbinde ..." else "Anmelden", primary = true) {

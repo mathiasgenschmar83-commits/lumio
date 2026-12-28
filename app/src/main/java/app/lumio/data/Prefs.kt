@@ -15,6 +15,7 @@ class Prefs(ctx: Context) {
     var pass: String get() = s("pass"); set(v) = put("pass", v)
     var m3u: String get() = s("pl"); set(v) = put("pl", v)
     var omdbKey: String get() = s("omdb"); set(v) = put("omdb", v)
+    var enhance: String get() = s("enhance", "auto"); set(v) = put("enhance", v)   // auto | on | off
     var tmdbKey: String get() = s("tmdb"); set(v) = put("tmdb", v)
 
     val configured: Boolean
