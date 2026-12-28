@@ -90,7 +90,7 @@ class PhoneSetup(private val onData: (Map<String, String>) -> Unit) {
 
     private companion object {
         const val FORM = "<h1>Lumio</h1><form method=post action=/save>" +
-            "<label>Server (Xtream)</label><input name=server placeholder='http://example.com:8080' autocapitalize=none>" +
+            "<label>Server (leer lassen, wenn schon hinterlegt)</label><input name=server placeholder='http://example.com:8080' autocapitalize=none>" +
             "<label>Benutzername</label><input name=user autocapitalize=none>" +
             "<label>Passwort</label><input name=pass autocapitalize=none>" +
             "<label>oder M3U-Link</label><input name=m3u autocapitalize=none>" +

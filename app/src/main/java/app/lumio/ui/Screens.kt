@@ -77,7 +77,7 @@ fun SetupScreen(vm: AppVM) {
     var phoneUrl by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         val ps = PhoneSetup { d ->
-            val s = d["server"].orEmpty(); val m = d["m3u"].orEmpty()
+            val s = d["server"].orEmpty().ifBlank { p.server }; val m = d["m3u"].orEmpty()
             if (s.isNotBlank() || m.isNotBlank()) vm.save(if (s.isNotBlank()) "xtream" else "m3u", s, d["user"].orEmpty(), d["pass"].orEmpty(), m,
                 d["omdb"].orEmpty().ifBlank { p.omdbKey }, d["tmdb"].orEmpty().ifBlank { p.tmdbKey })
         }
@@ -106,7 +106,7 @@ fun SetupScreen(vm: AppVM) {
             }
             Spacer(Modifier.height(16.dp))
             if (xt) {
-                Field(server, { server = it }, "Server (z.B. http://example.com:8080)")
+                if (app.lumio.BuildConfig.DEFAULT_SERVER.isBlank()) Field(server, { server = it }, "Server (z.B. http://example.com:8080)")
                 Field(user, { user = it }, "Benutzername")
                 Field(pass, { pass = it }, "Passwort", secret = true)
             } else {

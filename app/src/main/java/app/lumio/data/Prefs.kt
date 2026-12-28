@@ -9,8 +9,12 @@ class Prefs(ctx: Context) {
     private fun s(k: String, d: String = "") = p.getString(k, d) ?: d
     private fun put(k: String, v: String) { p.edit().putString(k, v).apply() }
 
-    var mode: String get() = s("mode"); set(v) = put("mode", v)           // "xtream" | "m3u"
-    var server: String get() = s("server"); set(v) = put("server", v)
+    var mode: String
+        get() = s("mode").ifBlank { if (app.lumio.BuildConfig.DEFAULT_SERVER.isNotBlank()) "xtream" else "" }
+        set(v) = put("mode", v)           // "xtream" | "m3u"
+    var server: String
+        get() = s("server").ifBlank { app.lumio.BuildConfig.DEFAULT_SERVER }
+        set(v) = put("server", v)
     var user: String get() = s("user"); set(v) = put("user", v)
     var pass: String get() = s("pass"); set(v) = put("pass", v)
     var m3u: String get() = s("pl"); set(v) = put("pl", v)
