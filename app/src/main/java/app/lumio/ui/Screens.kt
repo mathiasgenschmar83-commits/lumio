@@ -69,9 +69,30 @@ fun SetupScreen(vm: AppVM) {
     var tmdb by remember { mutableStateOf(p.tmdbKey) }
     val err by vm.error.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
+    var phoneUrl by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        val ps = PhoneSetup { d ->
+            val s = d["server"].orEmpty(); val m = d["m3u"].orEmpty()
+            if (s.isNotBlank() || m.isNotBlank()) vm.save(if (s.isNotBlank()) "xtream" else "m3u", s, d["user"].orEmpty(), d["pass"].orEmpty(), m,
+                d["omdb"].orEmpty().ifBlank { p.omdbKey }, d["tmdb"].orEmpty().ifBlank { p.tmdbKey })
+        }
+        phoneUrl = ps.start()
+        onDispose { ps.stop() }
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
             Spacer(Modifier.height(16.dp))
+            phoneUrl?.let { u ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surf).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Qr(u, Modifier.size(120.dp))
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text("Einfacher am Handy", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("QR-Code scannen (gleiches WLAN) oder $u im Handy-Browser oeffnen - dort tippen statt mit der Fernbedienung.",
+                            color = Dim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+            }
             Text("Lumio", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-1).sp)
             Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -297,5 +318,18 @@ fun PlayerScreen(vm: AppVM) {
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
                     .clip(RoundedCornerShape(20.dp)).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 8.dp))
         }
+    }
+}
+
+@Composable
+private fun Qr(text: String, modifier: Modifier) {
+    val m = remember(text) {
+        com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0)
+    }
+    androidx.compose.foundation.Canvas(modifier.background(Color.White)) {
+        val n = m.width
+        val cell = size.width / (n + 2)
+        for (y in 0 until n) for (x in 0 until n) if (m.get(x, y))
+            drawRect(Color.Black, androidx.compose.ui.geometry.Offset((x + 1) * cell, (y + 1) * cell), androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f))
     }
 }
