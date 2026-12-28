@@ -68,12 +68,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                     val err = x.login()
                     if (err != null) { error.value = err; settings.value = true; loading.value = false; return@launch }
                     settings.value = false
-                    val m = async { runCatching { x.movies() }.getOrDefault(emptyList()) }
-                    val s = async { runCatching { x.series() }.getOrDefault(emptyList()) }
-                    val l = async { runCatching { x.live() }.getOrDefault(emptyList()) }
-                    items.value = m.await(); rebuild()
-                    items.value = items.value + s.await(); rebuild()
-                    items.value = items.value + l.await()
+                    // Nacheinander laden: viele Anbieter (wie dieser) erlauben nur eine gleichzeitige Verbindung.
+                    // Parallel abgefragt wuerden Filme/Serien/Live sich gegenseitig blockieren und die App haengt fest.
+                    items.value = runCatching { x.movies() }.getOrElse { error.value = "Filme: ${it.message}"; emptyList() }
+                    rebuild()
+                    items.value = items.value + runCatching { x.series() }.getOrElse { error.value = "Serien: ${it.message}"; emptyList() }
+                    rebuild()
+                    items.value = items.value + runCatching { x.live() }.getOrElse { error.value = "Live: ${it.message}"; emptyList() }
                 } else {
                     items.value = repo.loadM3u(prefs.m3u)
                     settings.value = false

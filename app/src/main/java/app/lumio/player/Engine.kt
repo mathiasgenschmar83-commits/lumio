@@ -127,6 +127,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("Lumio", "Playback error (code=${error.errorCode} ${error.errorCodeName}) on $url", error)
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     player.seekToDefaultPosition()
                     player.prepare()
