@@ -14,12 +14,22 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
+    signingConfigs {
+        create("release") {
+            val ksFile = file("lumio.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                val pass = System.getenv("LUMIO_KEYSTORE_PASS") ?: "lumio123"
+                storePassword = pass; keyPassword = pass; keyAlias = "lumio"
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (file("lumio.keystore").exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true; buildConfig = true }

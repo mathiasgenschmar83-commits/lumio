@@ -16,9 +16,11 @@ jobs:
           java-version: 17
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
+      - run: echo "${{ secrets.LUMIO_KEYSTORE_B64 }}" | base64 -d > app/lumio.keystore
       - run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
         env:
           LUMIO_SERVER: ${{ secrets.LUMIO_SERVER }}
+          LUMIO_KEYSTORE_PASS: ${{ secrets.LUMIO_KEYSTORE_PASS }}
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
