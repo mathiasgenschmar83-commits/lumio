@@ -1,0 +1,36 @@
+package app.lumio.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class Prefs(ctx: Context) {
+    private val p: SharedPreferences = ctx.getSharedPreferences("lumio", Context.MODE_PRIVATE)
+
+    private fun s(k: String, d: String = "") = p.getString(k, d) ?: d
+    private fun put(k: String, v: String) { p.edit().putString(k, v).apply() }
+
+    var mode: String get() = s("mode"); set(v) = put("mode", v)           // "xtream" | "m3u"
+    var server: String get() = s("server"); set(v) = put("server", v)
+    var user: String get() = s("user"); set(v) = put("user", v)
+    var pass: String get() = s("pass"); set(v) = put("pass", v)
+    var m3u: String get() = s("pl"); set(v) = put("pl", v)
+    var omdbKey: String get() = s("omdb"); set(v) = put("omdb", v)
+    var tmdbKey: String get() = s("tmdb"); set(v) = put("tmdb", v)
+
+    val configured: Boolean
+        get() = (mode == "xtream" && server.isNotBlank() && user.isNotBlank()) || (mode == "m3u" && m3u.isNotBlank())
+
+    fun pos(url: String): Long = p.getLong("pos_" + url.hashCode(), 0L)
+    fun setPos(url: String, ms: Long) { p.edit().putLong("pos_" + url.hashCode(), ms).apply() }
+
+    fun cache(key: String): String? = p.getString("c_$key", null)
+    fun putCache(key: String, json: String) { p.edit().putString("c_$key", json).apply() }
+    fun cacheAge(key: String): Long = System.currentTimeMillis() - p.getLong("t_$key", 0L)
+    fun touchCache(key: String) { p.edit().putLong("t_$key", System.currentTimeMillis()).apply() }
+
+    fun history(): List<String> = s("hist").split('\n').filter { it.isNotBlank() }
+    fun pushHistory(key: String) {
+        val l = (listOf(key) + history().filter { it != key }).take(30)
+        put("hist", l.joinToString("\n"))
+    }
+}

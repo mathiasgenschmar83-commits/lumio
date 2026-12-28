@@ -1,0 +1,295 @@
+package app.lumio.ui
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.ui.PlayerView
+import app.lumio.data.Item
+import app.lumio.data.Kind
+import app.lumio.data.Rail
+import coil.compose.AsyncImage
+
+@Composable
+fun LumioApp(vm: AppVM) {
+    val scheme = darkColorScheme(primary = Accent, background = Bg, surface = Surf)
+    val ctx = LocalContext.current
+    BackHandler { if (!vm.back()) (ctx as? Activity)?.finish() }
+    MaterialTheme(colorScheme = scheme) {
+        Surface(Modifier.fillMaxSize(), color = Bg) {
+            val playing by vm.playing.collectAsStateWithLifecycle()
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val detail by vm.detail.collectAsStateWithLifecycle()
+            when {
+                playing != null -> PlayerScreen(vm)
+                settings -> SetupScreen(vm)
+                detail != null -> DetailScreen(vm, detail!!)
+                else -> MainScreen(vm)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Setup
+
+@Composable
+fun SetupScreen(vm: AppVM) {
+    val p = vm.prefs
+    var xt by remember { mutableStateOf(p.mode != "m3u") }
+    var server by remember { mutableStateOf(p.server) }
+    var user by remember { mutableStateOf(p.user) }
+    var pass by remember { mutableStateOf(p.pass) }
+    var m3u by remember { mutableStateOf(p.m3u) }
+    var omdb by remember { mutableStateOf(p.omdbKey) }
+    var tmdb by remember { mutableStateOf(p.tmdbKey) }
+    val err by vm.error.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Text("Lumio", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-1).sp)
+            Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Xtream-Login", primary = xt) { xt = true }
+                Pill("M3U-Link", primary = !xt) { xt = false }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (xt) {
+                Field(server, { server = it }, "Server (z.B. http://example.com:8080)")
+                Field(user, { user = it }, "Benutzername")
+                Field(pass, { pass = it }, "Passwort", secret = true)
+            } else {
+                Field(m3u, { m3u = it }, "M3U-URL")
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Optional fuer Startseite & Bewertungen", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+            Field(tmdb, { tmdb = it }, "TMDB-Key (aktuelle Trends)")
+            Field(omdb, { omdb = it }, "OMDb-Key (IMDb-Wertung)")
+            err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
+            Spacer(Modifier.height(20.dp))
+            Pill(if (loading) "Verbinde ..." else "Anmelden", primary = true) {
+                if (!loading) vm.save(if (xt) "xtream" else "m3u", server, user, pass, m3u, omdb, tmdb)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boolean = false) {
+    OutlinedTextField(
+        v, set, Modifier.fillMaxWidth().padding(vertical = 5.dp), label = { Text(label) }, singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+    )
+}
+
+// ---------------------------------------------------------------- Main (Tabs)
+
+@Composable
+fun MainScreen(vm: AppVM) {
+    val all by vm.items.collectAsStateWithLifecycle()
+    val tab by vm.tab.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val err by vm.error.collectAsStateWithLifecycle()
+    val homeRails by vm.homeRails.collectAsStateWithLifecycle()
+    val q by vm.query.collectAsStateWithLifecycle()
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+
+    val rails: List<Rail> = remember(all, tab, q, homeRails) {
+        when (tab) {
+            Tab.HOME -> homeRails
+            Tab.SEARCH -> if (q.isBlank()) emptyList() else {
+                val f = all.filter { it.name.contains(q, true) }
+                listOf(
+                    Rail("Filme", f.filter { it.kind == Kind.MOVIE }.take(60)),
+                    Rail("Serien", f.filter { it.kind == Kind.SERIES }.take(60)),
+                    Rail("Live-TV", f.filter { it.kind == Kind.LIVE }.take(60)),
+                ).filter { it.items.isNotEmpty() }
+            }
+            else -> {
+                val kind = when (tab) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
+                all.filter { it.kind == kind }.groupBy { it.group }.entries.sortedBy { it.key }
+                    .take(80).map { Rail(it.key, it.value.take(300)) }
+            }
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        if (tab == Tab.HOME) item(key = "hero") { Hero(vm, wide) } else item(key = "bar") { TopBar(vm) }
+        if (tab == Tab.SEARCH) item(key = "q") {
+            OutlinedTextField(q, { vm.query.value = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                placeholder = { Text("Titel oder Sender suchen") }, singleLine = true)
+        }
+        if (loading && all.isEmpty()) item(key = "ld") { Text("Lade Mediathek ...", color = Dim, modifier = Modifier.padding(24.dp)) }
+        err?.let { e -> item(key = "err") { Text(e, color = Err, modifier = Modifier.padding(24.dp)) } }
+        if (tab == Tab.HOME && rails.isEmpty() && !loading && all.isNotEmpty()) item(key = "hint") {
+            Text("Tipp: Mit einem TMDB-Key in den Einstellungen erscheinen hier aktuelle Trends aus deiner Mediathek.",
+                color = Dim, modifier = Modifier.padding(24.dp))
+        }
+        rails.forEachIndexed { idx, r ->
+            item(key = "r$idx${r.title}") { RailRow(r, wide, { vm.onFocus(it) }, { vm.open(it) }) }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(vm: AppVM) {
+    val tab by vm.tab.collectAsStateWithLifecycle()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("LUMIO", color = Accent, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 3.sp,
+            modifier = Modifier.padding(end = 20.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            items(Tab.values().toList()) { t -> Pill(t.label, primary = t == tab) { vm.tab.value = t } }
+        }
+        Pill("⚙", Modifier.padding(start = 8.dp)) { vm.settings.value = true }
+    }
+}
+
+@Composable
+private fun Hero(vm: AppVM, wide: Boolean) {
+    val focus by vm.focus.collectAsStateWithLifecycle()
+    val featured by vm.featured.collectAsStateWithLifecycle()
+    val tmMap by vm.tmMap.collectAsStateWithLifecycle()
+    val meta by vm.meta.collectAsStateWithLifecycle()
+    val item = focus ?: featured.firstOrNull()
+    val tm = item?.let { tmMap[it.key] }
+    val h = if (wide) 400.dp else 340.dp
+    Box(Modifier.fillMaxWidth().height(h).background(Surf)) {
+        val img = tm?.backdrop ?: (if (focus == item) meta?.poster else null) ?: item?.logo
+        if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.7f)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Bg, Color(0x990B0D12), Color.Transparent))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Bg)))
+        Box(Modifier.align(Alignment.TopStart)) { TopBar(vm) }
+        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 16.dp).widthIn(max = 600.dp)) {
+            Text(tm?.title ?: item.cleanTitle, color = Color.White, fontSize = if (wide) 38.sp else 28.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.8).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val m = if (focus == item) meta else null
+            val line = listOfNotNull(
+                m?.rating?.let { "IMDb $it" } ?: item.rating.takeIf { it >= 1.0 }?.let { "★ " + String.format("%.1f", it) },
+                item.yearGuess ?: tm?.year, m?.genre,
+            ).joinToString("   •   ")
+            if (line.isNotEmpty()) Text(line, color = Gold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            (tm?.overview ?: m?.plot ?: item.plot)?.let {
+                Text(it, color = Color(0xFFD5D9E3), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp))
+            }
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("▶  Abspielen", primary = true) { if (item.kind == Kind.MOVIE || item.isLive) vm.play(item) else vm.open(item) }
+                Pill("Details") { vm.open(item) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Detail
+
+@Composable
+fun DetailScreen(vm: AppVM, item: Item) {
+    val meta by vm.meta.collectAsStateWithLifecycle()
+    val tmMap by vm.tmMap.collectAsStateWithLifecycle()
+    val eps by vm.episodes.collectAsStateWithLifecycle()
+    val tm = tmMap[item.key]
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val seasons = remember(eps) { eps.map { it.season }.distinct() }
+    var season by remember(seasons) { mutableStateOf(seasons.firstOrNull() ?: 1) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        item {
+            Box(Modifier.fillMaxWidth().height(if (wide) 420.dp else 360.dp).background(Surf)) {
+                val img = tm?.backdrop ?: meta?.poster ?: item.logo
+                if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.6f)
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Bg, Color(0xAA0B0D12), Color.Transparent))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Bg)))
+                Column(Modifier.align(Alignment.BottomStart).padding(24.dp).widthIn(max = 640.dp)) {
+                    Text(tm?.title ?: item.cleanTitle, color = Color.White, fontSize = if (wide) 40.sp else 30.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val line = listOfNotNull(
+                        meta?.rating?.let { "IMDb $it" } ?: item.rating.takeIf { it >= 1.0 }?.let { "★ " + String.format("%.1f", it) },
+                        meta?.year ?: item.yearGuess, meta?.genre,
+                    ).joinToString("   •   ")
+                    if (line.isNotEmpty()) Text(line, color = Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                    (tm?.overview ?: meta?.plot ?: item.plot)?.let {
+                        Text(it, color = Color(0xFFD5D9E3), fontSize = 15.sp, lineHeight = 22.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 10.dp))
+                    }
+                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (item.kind == Kind.MOVIE) Pill("▶  Abspielen", primary = true) { vm.play(item) }
+                        Pill("Zurueck") { vm.detail.value = null }
+                    }
+                }
+            }
+        }
+        if (item.kind == Kind.SERIES) {
+            if (eps.isEmpty()) item { Text("Lade Folgen ...", color = Dim, modifier = Modifier.padding(24.dp)) }
+            else {
+                item {
+                    LazyRow(Modifier.padding(vertical = 14.dp), contentPadding = PaddingValues(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons) { s -> Pill("Staffel $s", primary = s == season) { season = s } }
+                    }
+                }
+                items(eps.filter { it.season == season }, key = { it.id }) { e ->
+                    var f by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (f) Surf2 else Color.Transparent)
+                            .onFocusChanged { f = it.isFocused }.clickable { vm.playEpisode(item, e) }.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Surf)) {
+                            if (e.img != null) AsyncImage(e.img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        Column(Modifier.padding(start = 14.dp)) {
+                            Text("${e.num}. ${e.title}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            e.dur?.let { Text(it, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
+                            e.plot?.let { Text(it, color = Dim, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Player
+
+@Composable
+fun PlayerScreen(vm: AppVM) {
+    val status by vm.engine.status.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { c -> PlayerView(c).apply { player = vm.engine.player; keepScreenOn = true; useController = true } },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (status.isNotEmpty()) {
+            Text(status, color = Color.White, fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+                    .clip(RoundedCornerShape(20.dp)).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+    }
+}

@@ -1,0 +1,97 @@
+package app.lumio.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.lumio.data.Item
+import app.lumio.data.Kind
+import app.lumio.data.Rail
+import coil.compose.AsyncImage
+
+val Bg = Color(0xFF0B0D12)
+val Surf = Color(0xFF151922)
+val Surf2 = Color(0xFF1D2330)
+val Accent = Color(0xFF7C5CFF)
+val Dim = Color(0xFFA7ADBB)
+val Gold = Color(0xFFFFD166)
+val Err = Color(0xFFFF6B6B)
+
+@Composable
+fun Pill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(26.dp)
+    val bg = when { f -> Color.White; primary -> Accent; else -> Color(0x33FFFFFF) }
+    Box(
+        modifier.scale(if (f) 1.05f else 1f).shadow(if (f) 14.dp else 0.dp, shape).clip(shape).background(bg)
+            .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.2.sp) }
+}
+
+@Composable
+fun PosterCard(item: Item, wide: Boolean, onFocus: () -> Unit, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val poster = item.kind != Kind.LIVE
+    val w = if (poster) (if (wide) 150.dp else 114.dp) else (if (wide) 210.dp else 152.dp)
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.width(w)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
+                .scale(if (f) 1.07f else 1f)
+                .shadow(if (f) 20.dp else 3.dp, shape)
+                .clip(shape).background(Surf)
+                .border(if (f) 2.5.dp else 0.dp, if (f) Color.White else Color.Transparent, shape)
+                .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(item.cleanTitle.take(2).uppercase(), color = Dim, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            if (item.logo != null) AsyncImage(
+                item.logo, item.name, Modifier.fillMaxSize().padding(if (poster) 0.dp else 14.dp),
+                contentScale = if (poster) ContentScale.Crop else ContentScale.Fit,
+            )
+            if (poster && item.rating >= 1.0) Text(
+                "★ " + String.format("%.1f", item.rating), color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Text(
+            item.cleanTitle, color = if (f) Color.White else Dim, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (f) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 8.dp, start = 2.dp),
+        )
+    }
+}
+
+@Composable
+fun RailRow(rail: Rail, wide: Boolean, onFocus: (Item) -> Unit, onClick: (Item) -> Unit) {
+    Text(
+        rail.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
+        modifier = Modifier.padding(start = 24.dp, top = 22.dp, bottom = 10.dp),
+    )
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(rail.items, key = { it.key }) { it -> PosterCard(it, wide, { onFocus(it) }, { onClick(it) }) }
+    }
+}

@@ -1,0 +1,204 @@
+package app.lumio.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.lumio.data.Episode
+import app.lumio.data.Item
+import app.lumio.data.Kind
+import app.lumio.data.Meta
+import app.lumio.data.Prefs
+import app.lumio.data.Rail
+import app.lumio.data.Repo
+import app.lumio.data.Tm
+import app.lumio.player.Engine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+enum class Tab(val label: String) { HOME("Start"), MOVIES("Filme"), SERIES("Serien"), LIVE("Live"), SEARCH("Suche") }
+
+class AppVM(app: Application) : AndroidViewModel(app) {
+    val prefs = Prefs(app)
+    private val repo = Repo(prefs)
+    private val engineLazy = lazy { Engine(app, prefs) }
+    val engine: Engine by engineLazy
+
+    val items = MutableStateFlow<List<Item>>(emptyList())
+    val homeRails = MutableStateFlow<List<Rail>>(emptyList())
+    val featured = MutableStateFlow<List<Item>>(emptyList())
+    val tmMap = MutableStateFlow<Map<String, Tm>>(emptyMap())
+    val loading = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val tab = MutableStateFlow(Tab.HOME)
+    val query = MutableStateFlow("")
+    val focus = MutableStateFlow<Item?>(null)
+    val meta = MutableStateFlow<Meta?>(null)
+    val detail = MutableStateFlow<Item?>(null)
+    val episodes = MutableStateFlow<List<Episode>>(emptyList())
+    val playing = MutableStateFlow<Item?>(null)
+    val settings = MutableStateFlow(false)
+
+    private var metaJob: Job? = null
+    private var tmLists: List<List<Tm>> = emptyList()
+
+    init {
+        if (prefs.configured) load() else settings.value = true
+    }
+
+    fun save(mode: String, server: String, user: String, pass: String, m3u: String, omdb: String, tmdb: String) {
+        prefs.mode = mode; prefs.server = server.trim(); prefs.user = user.trim(); prefs.pass = pass.trim()
+        prefs.m3u = m3u.trim(); prefs.omdbKey = omdb.trim(); prefs.tmdbKey = tmdb.trim()
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            loading.value = true
+            error.value = null
+            items.value = emptyList()
+            try {
+                if (prefs.mode == "xtream") {
+                    val x = repo.xtream()
+                    val err = x.login()
+                    if (err != null) { error.value = err; settings.value = true; loading.value = false; return@launch }
+                    settings.value = false
+                    val m = async { runCatching { x.movies() }.getOrDefault(emptyList()) }
+                    val s = async { runCatching { x.series() }.getOrDefault(emptyList()) }
+                    val l = async { runCatching { x.live() }.getOrDefault(emptyList()) }
+                    items.value = m.await(); rebuild()
+                    items.value = items.value + s.await(); rebuild()
+                    items.value = items.value + l.await()
+                } else {
+                    items.value = repo.loadM3u(prefs.m3u)
+                    settings.value = false
+                }
+                if (items.value.isEmpty()) error.value = "Keine Inhalte gefunden"
+                loadTmdb()
+            } catch (e: Exception) {
+                error.value = "Laden fehlgeschlagen: ${e.message}"
+                settings.value = true
+            }
+            loading.value = false
+            rebuild()
+        }
+    }
+
+    private fun loadTmdb() {
+        if (prefs.tmdbKey.isBlank()) return
+        viewModelScope.launch {
+            val a = async { repo.tmdb("/trending/movie/week", false) }
+            val b = async { repo.tmdb("/movie/now_playing", false) }
+            val c = async { repo.tmdb("/movie/popular", false) }
+            val d = async { repo.tmdb("/trending/tv/week", true) }
+            val e = async { repo.tmdb("/tv/popular", true) }
+            tmLists = listOf(a.await(), b.await(), c.await(), d.await(), e.await())
+            rebuild()
+        }
+    }
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("\\s(19|20)\\d{2}$"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+    /** Startseite: TMDB-Trends mit der Mediathek abgleichen, statt nach Upload-Datum zu sortieren. */
+    private fun rebuild() {
+        val all = items.value
+        if (all.isEmpty()) return
+        val movies = all.filter { it.kind == Kind.MOVIE }
+        val series = all.filter { it.kind == Kind.SERIES }
+        val byKey = all.associateBy { it.key }
+        val mIdx = HashMap<String, Item>(); val sIdx = HashMap<String, Item>()
+        movies.forEach { mIdx.putIfAbsent(norm(it.cleanTitle), it) }
+        series.forEach { sIdx.putIfAbsent(norm(it.cleanTitle), it) }
+        val tmFound = HashMap<String, Tm>()
+        fun match(t: Tm): Item? {
+            val idx = if (t.tv) sIdx else mIdx
+            val hit = idx[norm(t.title)] ?: idx[norm(t.orig)]
+            if (hit != null) tmFound.putIfAbsent(hit.key, t)
+            return hit
+        }
+        fun matched(list: List<Tm>): List<Pair<Tm, Item>> = list.mapNotNull { t -> match(t)?.let { t to it } }
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val rails = ArrayList<Rail>()
+
+        val hist = prefs.history().mapNotNull { byKey[it] }
+        if (hist.isNotEmpty()) rails.add(Rail("Weiter ansehen", hist))
+
+        if (tmLists.size == 5) {
+            val trend = matched(tmLists[0] + tmLists[3]).sortedByDescending { it.first.pop }.map { it.second }.distinct()
+            if (trend.isNotEmpty()) rails.add(Rail("Gerade angesagt", trend.take(30)))
+            val tipps = matched(tmLists.flatten()).filter { it.first.vote >= 7.0 }
+                .sortedByDescending { it.first.vote }.map { it.second }.distinct()
+            if (tipps.isNotEmpty()) rails.add(Rail("Heisse Tipps", tipps.take(30)))
+            val kino = matched(tmLists[1]).map { it.second }.distinct()
+            if (kino.isNotEmpty()) rails.add(Rail("Neu im Kino & Stream", kino.take(30)))
+            val tv = matched(tmLists[3] + tmLists[4]).sortedByDescending { it.first.pop }.map { it.second }.distinct()
+            if (tv.isNotEmpty()) rails.add(Rail("Beliebte Serien", tv.take(30)))
+        }
+        val fresh = movies.filter { it.added > 0 && (it.yearGuess?.toIntOrNull() ?: year) >= year - 2 }
+            .sortedByDescending { it.added }.take(40)
+        if (fresh.isNotEmpty()) rails.add(Rail("Neu hinzugefuegt", fresh))
+        val top = movies.filter { it.rating >= 7.0 && (it.yearGuess?.toIntOrNull() ?: 0) >= year - 6 }
+            .sortedByDescending { it.rating }.take(40)
+        if (top.isNotEmpty()) rails.add(Rail("Gut bewertet", top))
+        val upd = series.filter { it.added > 0 }.sortedByDescending { it.added }.take(30)
+        if (upd.isNotEmpty()) rails.add(Rail("Serien mit neuen Folgen", upd))
+
+        tmMap.value = tmFound
+        homeRails.value = rails
+        featured.value = (rails.firstOrNull { it.title == "Gerade angesagt" }?.items
+            ?: rails.firstOrNull { it.title != "Weiter ansehen" }?.items ?: emptyList()).take(6)
+    }
+
+    fun onFocus(i: Item) {
+        if (focus.value?.key == i.key) return
+        focus.value = i
+        meta.value = null
+        metaJob?.cancel()
+        metaJob = viewModelScope.launch {
+            delay(350) // erst nach kurzer Ruhe abfragen, spart OMDb-Limit
+            meta.value = if (i.isVod) repo.meta(i) else null
+        }
+    }
+
+    fun open(i: Item) {
+        if (i.isLive) { play(i); return }
+        detail.value = i
+        episodes.value = emptyList()
+        metaJob?.cancel()
+        metaJob = viewModelScope.launch { meta.value = repo.meta(i) }
+        if (i.kind == Kind.SERIES && prefs.mode == "xtream") {
+            viewModelScope.launch { episodes.value = runCatching { repo.xtream().episodes(i.id) }.getOrDefault(emptyList()) }
+        }
+    }
+
+    fun play(i: Item, histFor: Item = i) {
+        if (histFor.isVod) { prefs.pushHistory(histFor.key); rebuild() }
+        playing.value = i
+        engine.play(i)
+    }
+
+    fun playEpisode(series: Item, e: Episode) {
+        val it = Item("${series.cleanTitle}  S${e.season} E${e.num}", e.url, e.img ?: series.logo, series.group, Kind.MOVIE, id = "ep" + e.id)
+        play(it, series)
+    }
+
+    fun stop() {
+        engine.player.stop()
+        playing.value = null
+    }
+
+    fun back(): Boolean = when {
+        playing.value != null -> { stop(); true }
+        settings.value && items.value.isNotEmpty() -> { settings.value = false; true }
+        detail.value != null -> { detail.value = null; true }
+        tab.value != Tab.HOME -> { tab.value = Tab.HOME; true }
+        else -> false
+    }
+
+    override fun onCleared() {
+        if (engineLazy.isInitialized()) engine.release()
+    }
+}
