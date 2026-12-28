@@ -29,6 +29,14 @@ class Prefs(ctx: Context) {
     fun cacheAge(key: String): Long = System.currentTimeMillis() - p.getLong("t_$key", 0L)
     fun touchCache(key: String) { p.edit().putLong("t_$key", System.currentTimeMillis()).apply() }
 
+    fun favorites(): Set<String> = s("favs").split('\n').filter { it.isNotBlank() }.toSet()
+    fun toggleFav(key: String): Set<String> {
+        val f = favorites().toMutableSet()
+        if (!f.remove(key)) f.add(key)
+        put("favs", f.joinToString("\n"))
+        return f
+    }
+
     fun history(): List<String> = s("hist").split('\n').filter { it.isNotBlank() }
     fun pushHistory(key: String) {
         val l = (listOf(key) + history().filter { it != key }).take(30)

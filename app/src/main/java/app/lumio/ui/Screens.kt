@@ -18,6 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -144,6 +149,7 @@ fun MainScreen(vm: AppVM) {
     val err by vm.error.collectAsStateWithLifecycle()
     val homeRails by vm.homeRails.collectAsStateWithLifecycle()
     val q by vm.query.collectAsStateWithLifecycle()
+    val favs by vm.favs.collectAsStateWithLifecycle()
     val wide = LocalConfiguration.current.screenWidthDp >= 600
 
     val rails: List<Rail> = remember(all, tab, q, homeRails) {
@@ -174,11 +180,11 @@ fun MainScreen(vm: AppVM) {
         if (loading && all.isEmpty()) item(key = "ld") { Text("Lade Mediathek ...", color = Dim, modifier = Modifier.padding(24.dp)) }
         err?.let { e -> item(key = "err") { Text(e, color = Err, modifier = Modifier.padding(24.dp)) } }
         if (tab == Tab.HOME && rails.isEmpty() && !loading && all.isNotEmpty()) item(key = "hint") {
-            Text("Tipp: Mit einem TMDB-Key in den Einstellungen erscheinen hier aktuelle Trends aus deiner Mediathek.",
+            Text("Tipp: Lange auf einen Titel druecken = Favorit. Mit einem TMDB-Key in den Einstellungen erscheinen hier aktuelle Trends aus deiner Mediathek.",
                 color = Dim, modifier = Modifier.padding(24.dp))
         }
         rails.forEachIndexed { idx, r ->
-            item(key = "r$idx${r.title}") { RailRow(r, wide, { vm.onFocus(it) }, { vm.open(it) }) }
+            item(key = "r$idx${r.title}") { RailRow(r, wide, favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) }) }
         }
     }
 }
@@ -308,11 +314,26 @@ fun DetailScreen(vm: AppVM, item: Item) {
 @Composable
 fun PlayerScreen(vm: AppVM) {
     val status by vm.engine.status.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val epg by vm.epgInfo.collectAsStateWithLifecycle()
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown || vm.playing.value?.isLive != true) false
+            else when (e.key) {
+                Key.ChannelUp, Key.DirectionUp -> { vm.zap(-1); true }
+                Key.ChannelDown, Key.DirectionDown -> { vm.zap(1); true }
+                else -> false
+            }
+        },
+    ) {
         AndroidView(
-            factory = { c -> PlayerView(c).apply { player = vm.engine.player; keepScreenOn = true; useController = true } },
+            factory = { c -> PlayerView(c).apply { player = vm.engine.player; keepScreenOn = true; useController = true; setShowSubtitleButton(true) } },
             modifier = Modifier.fillMaxSize(),
         )
+        if (epg.isNotEmpty()) {
+            Text(epg, color = Color.White, fontSize = 15.sp, lineHeight = 22.sp,
+                modifier = Modifier.align(Alignment.BottomStart).padding(28.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color(0xCC000000)).padding(horizontal = 18.dp, vertical = 12.dp))
+        }
         if (status.isNotEmpty()) {
             Text(status, color = Color.White, fontSize = 14.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)

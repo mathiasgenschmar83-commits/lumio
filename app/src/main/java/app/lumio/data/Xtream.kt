@@ -109,6 +109,23 @@ class Xtream(server: String, private val user: String, private val pass: String,
         out
     }
 
+    /** Jetzt/Danach aus dem EPG des Anbieters (Titel sind base64-kodiert). */
+    suspend fun epg(streamId: String): String? = withContext(Dispatchers.IO) {
+        try {
+            get(api("get_short_epg", "&stream_id=$streamId&limit=2")).use { r ->
+                val a = JSONObject(r.body!!.string()).optJSONArray("epg_listings") ?: return@withContext null
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY)
+                val lines = (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    val t = String(android.util.Base64.decode(o.optString("title"), android.util.Base64.DEFAULT), Charsets.UTF_8).trim()
+                    val st = o.optString("start_timestamp").toLongOrNull()?.let { fmt.format(java.util.Date(it * 1000)) } ?: ""
+                    if (t.isEmpty()) null else (if (i == 0) "Jetzt" else "Danach") + " " + st + "  " + t
+                }
+                lines.joinToString("\n").ifEmpty { null }
+            }
+        } catch (e: Exception) { null }
+    }
+
     suspend fun episodes(seriesId: String): List<Episode> = withContext(Dispatchers.IO) {
         get(api("get_series_info", "&series_id=$seriesId")).use { r ->
             val j = JSONObject(r.body!!.string())

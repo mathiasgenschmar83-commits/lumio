@@ -2,7 +2,9 @@ package app.lumio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -47,8 +49,9 @@ fun Pill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, 
     ) { Text(text, color = if (f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.2.sp) }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PosterCard(item: Item, wide: Boolean, onFocus: () -> Unit, onClick: () -> Unit) {
+fun PosterCard(item: Item, wide: Boolean, fav: Boolean, onFocus: () -> Unit, onLong: () -> Unit, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val poster = item.kind != Kind.LIVE
     val w = if (poster) (if (wide) 150.dp else 114.dp) else (if (wide) 210.dp else 152.dp)
@@ -61,7 +64,7 @@ fun PosterCard(item: Item, wide: Boolean, onFocus: () -> Unit, onClick: () -> Un
                 .clip(shape).background(Surf)
                 .border(if (f) 2.5.dp else 0.dp, if (f) Color.White else Color.Transparent, shape)
                 .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
-                .clickable(onClick = onClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLong),
             contentAlignment = Alignment.Center,
         ) {
             Text(item.cleanTitle.take(2).uppercase(), color = Dim, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -76,14 +79,14 @@ fun PosterCard(item: Item, wide: Boolean, onFocus: () -> Unit, onClick: () -> Un
             )
         }
         Text(
-            item.cleanTitle, color = if (f) Color.White else Dim, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            (if (fav) "♥ " else "") + item.cleanTitle, color = if (f) Color.White else Dim, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (f) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 8.dp, start = 2.dp),
         )
     }
 }
 
 @Composable
-fun RailRow(rail: Rail, wide: Boolean, onFocus: (Item) -> Unit, onClick: (Item) -> Unit) {
+fun RailRow(rail: Rail, wide: Boolean, favs: Set<String>, onFocus: (Item) -> Unit, onLong: (Item) -> Unit, onClick: (Item) -> Unit) {
     Text(
         rail.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
         modifier = Modifier.padding(start = 24.dp, top = 22.dp, bottom = 10.dp),
@@ -92,6 +95,6 @@ fun RailRow(rail: Rail, wide: Boolean, onFocus: (Item) -> Unit, onClick: (Item) 
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(rail.items, key = { it.key }) { it -> PosterCard(it, wide, { onFocus(it) }, { onClick(it) }) }
+        items(rail.items, key = { it.key }) { it -> PosterCard(it, wide, it.key in favs, { onFocus(it) }, { onLong(it) }, { onClick(it) }) }
     }
 }

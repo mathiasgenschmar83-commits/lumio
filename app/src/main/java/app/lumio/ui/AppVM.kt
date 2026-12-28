@@ -41,6 +41,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val episodes = MutableStateFlow<List<Episode>>(emptyList())
     val playing = MutableStateFlow<Item?>(null)
     val settings = MutableStateFlow(false)
+    val favs = MutableStateFlow(prefs.favorites())
+    val epgInfo = MutableStateFlow("")
 
     private var metaJob: Job? = null
     private var tmLists: List<List<Tm>> = emptyList()
@@ -123,6 +125,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val year = Calendar.getInstance().get(Calendar.YEAR)
         val rails = ArrayList<Rail>()
 
+        val fav = prefs.favorites().mapNotNull { byKey[it] }
+        if (fav.isNotEmpty()) rails.add(Rail("Favoriten", fav))
         val hist = prefs.history().mapNotNull { byKey[it] }
         if (hist.isNotEmpty()) rails.add(Rail("Weiter ansehen", hist))
 
@@ -174,7 +178,25 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun toggleFav(i: Item) { favs.value = prefs.toggleFav(i.key); rebuild() }
+
+    /** Kanalwechsel innerhalb der Gruppe (Hoch/Runter oder Kanal+/-). */
+    fun zap(delta: Int) {
+        val cur = playing.value ?: return
+        if (!cur.isLive) return
+        val list = items.value.filter { it.kind == Kind.LIVE && it.group == cur.group }
+        if (list.size < 2) return
+        val idx = list.indexOfFirst { it.key == cur.key }.coerceAtLeast(0)
+        play(list[(idx + delta + list.size) % list.size])
+    }
+
     fun play(i: Item, histFor: Item = i) {
+        epgInfo.value = ""
+        if (i.isLive && prefs.mode == "xtream") viewModelScope.launch {
+            val e = repo.xtream().epg(i.id)
+            epgInfo.value = i.cleanTitle + (e?.let { "\n$it" } ?: "")
+            delay(7000); epgInfo.value = ""
+        }
         if (histFor.isVod) { prefs.pushHistory(histFor.key); rebuild() }
         playing.value = i
         engine.play(i)
