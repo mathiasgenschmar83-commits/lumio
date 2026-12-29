@@ -131,12 +131,63 @@ fun SetupScreen(vm: AppVM) {
     }
 }
 
+/**
+ * TV-taugliches Eingabefeld: zeigt nur eine Zeile, die man mit der Fernbedienung ueberspringen kann,
+ * ohne dass dabei die Tastatur aufspringt. Erst ein Klick/OK oeffnet einen Dialog mit Tastatur.
+ */
 @Composable
 private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boolean = false) {
-    OutlinedTextField(
-        v, set, Modifier.fillMaxWidth().padding(vertical = 5.dp), label = { Text(label) }, singleLine = true,
-        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-    )
+    var f by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var reveal by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape)
+            .background(Surf).border(1.dp, if (f) Accent else Color(0x33FFFFFF), shape)
+            .onFocusChanged { f = it.isFocused }
+            .clickable { editing = true }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Dim, fontSize = 12.sp)
+            Text(
+                if (v.isEmpty()) "-" else if (secret && !reveal) "•".repeat(v.length) else v,
+                color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (secret && v.isNotEmpty()) Text(
+            if (reveal) "Verbergen" else "Anzeigen", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clickable { reveal = !reveal }.padding(8.dp),
+        )
+    }
+    if (editing) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { editing = false }) {
+            var tmp by remember { mutableStateOf(v) }
+            var showTmp by remember { mutableStateOf(!secret) }
+            val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+            val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            LaunchedEffect(Unit) { fr.requestFocus(); kb?.show() }
+            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Surf2).padding(20.dp).widthIn(min = 300.dp)) {
+                Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 10.dp))
+                OutlinedTextField(
+                    tmp, { tmp = it }, Modifier.fillMaxWidth().focusRequester(fr), singleLine = true,
+                    visualTransformation = if (secret && !showTmp) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { set(tmp); editing = false }),
+                    trailingIcon = if (secret) ({
+                        Text(if (showTmp) "Verbergen" else "Anzeigen", color = Accent, fontSize = 12.sp,
+                            modifier = Modifier.clickable { showTmp = !showTmp }.padding(8.dp))
+                    }) else null,
+                )
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Pill("Fertig", primary = true) { set(tmp); editing = false }
+                    Pill("Abbrechen") { editing = false }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Main (Tabs)
