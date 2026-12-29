@@ -28,11 +28,13 @@ import app.lumio.data.Kind
 import app.lumio.data.Rail
 import coil.compose.AsyncImage
 
-val Bg = Color(0xFF0B0D12)
-val Surf = Color(0xFF151922)
-val Surf2 = Color(0xFF1D2330)
-val Accent = Color(0xFF7C5CFF)
-val Dim = Color(0xFFA7ADBB)
+// Futuristische Palette: tiefes Blau-Schwarz statt reinem Grau, Neon-Violett + Cyan als Akzente (passend zum Logo).
+val Bg = Color(0xFF0A0C16)
+val Surf = Color(0xFF141726)
+val Surf2 = Color(0xFF1C2038)
+val Accent = Color(0xFF8B6BFF)
+val Cyan = Color(0xFF36E7FF)
+val Dim = Color(0xFFA0A6BE)
 val Gold = Color(0xFFFFD166)
 val Err = Color(0xFFFF6B6B)
 
@@ -42,7 +44,9 @@ fun Pill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, 
     val shape = RoundedCornerShape(26.dp)
     val bg = when { f -> Color.White; primary -> Accent; else -> Color(0x33FFFFFF) }
     Box(
-        modifier.scale(if (f) 1.05f else 1f).shadow(if (f) 14.dp else 0.dp, shape).clip(shape).background(bg)
+        modifier.scale(if (f) 1.05f else 1f)
+            .shadow(if (f) 16.dp else 0.dp, shape, ambientColor = Accent, spotColor = Cyan)
+            .clip(shape).background(bg)
             .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
@@ -60,9 +64,9 @@ fun PosterCard(item: Item, wide: Boolean, fav: Boolean, onFocus: () -> Unit, onL
         Box(
             Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
                 .scale(if (f) 1.07f else 1f)
-                .shadow(if (f) 20.dp else 3.dp, shape)
+                .shadow(if (f) 22.dp else 3.dp, shape, ambientColor = Accent, spotColor = Cyan)
                 .clip(shape).background(Surf)
-                .border(if (f) 2.5.dp else 0.dp, if (f) Color.White else Color.Transparent, shape)
+                .border(if (f) 2.5.dp else 0.dp, if (f) Cyan else Color.Transparent, shape)
                 .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
                 .combinedClickable(onClick = onClick, onLongClick = onLong),
             contentAlignment = Alignment.Center,
