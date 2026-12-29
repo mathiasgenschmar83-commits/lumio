@@ -132,8 +132,26 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    private var loud: android.media.audiofx.LoudnessEnhancer? = null
+
+    /** Lautstaerke-Verstaerkung ueber die normalen 100% hinaus (bis +20dB), fuer leise Streams. */
+    private fun applyBoost(sessionId: Int) {
+        try { loud?.release() } catch (_: Exception) {}
+        loud = null
+        if (sessionId == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) return
+        try {
+            loud = android.media.audiofx.LoudnessEnhancer(sessionId).apply {
+                setTargetGain(prefs.boost * 20) // 0..100% -> 0..2000 mB (0..20dB)
+                enabled = prefs.boost > 0
+            }
+        } catch (_: Exception) { loud = null }
+    }
+
+    fun refreshBoost() = applyBoost(player.audioSessionId)
+
     init {
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(sessionId: Int) = applyBoost(sessionId)
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.e("Lumio", "Playback error (code=${error.errorCode} ${error.errorCodeName}) on $url", error)
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -246,6 +264,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         if (!live) prefs.setPos(url, player.currentPosition)
         h.removeCallbacksAndMessages(null)
         try { cm.unregisterNetworkCallback(net) } catch (_: Exception) {}
+        try { loud?.release() } catch (_: Exception) {}
         player.release()
     }
 }

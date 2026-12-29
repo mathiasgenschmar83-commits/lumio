@@ -20,6 +20,7 @@ class Prefs(ctx: Context) {
     var m3u: String get() = s("pl"); set(v) = put("pl", v)
     var omdbKey: String get() = s("omdb"); set(v) = put("omdb", v)
     var enhance: String get() = s("enhance", "auto"); set(v) = put("enhance", v)   // auto | on | off
+    var boost: Int get() = p.getInt("boost", 0); set(v) = p.edit().putInt("boost", v).apply()   // 0..100 % Lautstaerke-Verstaerkung
     var tmdbKey: String get() = s("tmdb"); set(v) = put("tmdb", v)
 
     val configured: Boolean

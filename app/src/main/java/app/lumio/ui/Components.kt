@@ -111,6 +111,7 @@ fun RailRow(
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(rail.items, key = { it.key }) { it -> PosterCard(it, wide, it.key in favs, { onFocus(it) }, { onLong(it) }, { onClick(it) }) }
+        val preview = if (onOpenAll != null) rail.items.take(30) else rail.items // Reihen-Vorschau begrenzen, "Alle anzeigen" nutzt die volle Liste
+        items(preview, key = { it.key }) { it -> PosterCard(it, wide, it.key in favs, { onFocus(it) }, { onLong(it) }, { onClick(it) }) }
     }
 }

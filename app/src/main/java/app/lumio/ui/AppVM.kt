@@ -21,6 +21,9 @@ import java.util.Calendar
 
 enum class Tab(val label: String) { HOME("Start"), MOVIES("Filme"), SERIES("Serien"), LIVE("Live"), SEARCH("Suche") }
 
+private val RX_NORM_YEAR = Regex("\\s(19|20)\\d{2}$")
+private val RX_NORM_PUNCT = Regex("[^\\p{L}\\p{N}]")
+
 class AppVM(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
     private val repo = Repo(prefs)
@@ -44,6 +47,11 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val settings = MutableStateFlow(false)
     val favs = MutableStateFlow(prefs.favorites())
     val epgInfo = MutableStateFlow("")
+    /** Fertig berechnete Reihen fuer den aktuellen Tab - IMMER im Hintergrund berechnet.
+     *  Vorher lief das in einem Compose-remember-Block direkt beim Tab-Wechsel auf dem UI-Thread
+     *  und hat bei vielen tausend Eintraegen zu einem ANR gefuehrt ("Filme" angeklickt -> Absturz). */
+    val visibleRails = MutableStateFlow<List<Rail>>(emptyList())
+    private var railsJob: Job? = null
 
     private var metaJob: Job? = null
     private var tmLists: List<List<Tm>> = emptyList()
@@ -73,6 +81,46 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         prefs.mode = mode; prefs.server = server.trim(); prefs.user = user.trim(); prefs.pass = pass.trim()
         prefs.m3u = m3u.trim(); prefs.omdbKey = omdb.trim(); prefs.tmdbKey = tmdb.trim()
         load()
+    }
+
+    fun setTab(t: Tab) { tab.value = t; refreshVisibleRails() }
+    fun setQuery(q: String) { query.value = q; refreshVisibleRails() }
+
+    /** Deutsche Kategorien zuerst, darunter nach Qualitaet sortiert (4K/UHD > FHD > HD > SD/Rest). */
+    private fun deCategory(name: String) = Regex("(?i)^\\s*\\[?(de|ger|deutsch)\\b").containsMatchIn(name) || name.contains("Deutschland", true)
+    private fun qualityRank(name: String) = when {
+        Regex("(?i)\\b(4k|uhd)\\b").containsMatchIn(name) -> 0
+        Regex("(?i)\\bfhd\\b|full\\s?hd").containsMatchIn(name) -> 1
+        Regex("(?i)\\bhd\\b").containsMatchIn(name) -> 2
+        else -> 3
+    }
+
+    private fun refreshVisibleRails() {
+        railsJob?.cancel()
+        railsJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val all = items.value
+            val t = tab.value
+            val q = query.value
+            visibleRails.value = when (t) {
+                Tab.HOME -> homeRails.value
+                Tab.SEARCH -> if (q.isBlank()) emptyList() else {
+                    val f = all.filter { it.name.contains(q, true) }
+                    listOf(
+                        Rail("Filme", f.filter { it.kind == Kind.MOVIE }.take(60)),
+                        Rail("Serien", f.filter { it.kind == Kind.SERIES }.take(60)),
+                        Rail("Live-TV", f.filter { it.kind == Kind.LIVE }.take(60)),
+                    ).filter { it.items.isNotEmpty() }
+                }
+                else -> {
+                    val kind = when (t) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
+                    val byKind = all.filter { it.kind == kind }
+                    val dedup = if (kind == Kind.LIVE) byKind else dedupe(byKind) // Live-Qualitaetsvarianten bewusst behalten
+                    dedup.groupBy { it.group }.entries
+                        .sortedWith(compareBy({ !deCategory(it.key) }, { qualityRank(it.key) }, { it.key }))
+                        .take(120).map { Rail(it.key, it.value) } // volle Liste - RailRow zeigt in der Reihe nur eine Vorschau
+                }
+            }
+        }
     }
 
     fun load() {
@@ -105,6 +153,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             }
             loading.value = false
             rebuild()
+            refreshVisibleRails()
         }
     }
 
@@ -121,7 +170,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("\\s(19|20)\\d{2}$"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
+    private fun norm(s: String) = s.lowercase().replace(RX_NORM_YEAR, "").replace(RX_NORM_PUNCT, "")
 
     /** Derselbe Film/dieselbe Serie liegt bei manchen Anbietern mehrfach vor (verschiedene Mirror-Server
      *  wegen Last). Das soll nur einmal auftauchen - der beste Treffer gewinnt (Bewertung, dann Poster, dann neuester). */

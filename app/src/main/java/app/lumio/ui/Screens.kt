@@ -127,6 +127,13 @@ fun SetupScreen(vm: AppVM) {
                 enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
                 p.enhance = enh
             }
+            var boost by remember { mutableStateOf(p.boost) }
+            Spacer(Modifier.height(8.dp))
+            Pill("Lautstaerke-Verstaerker: " + if (boost == 0) "Aus" else "+${boost / 5}dB") {
+                boost = (boost + 25) % 125 // 0,25,50,75,100% -> entspricht 0/5/10/15/20 dB
+                p.boost = boost
+                if (vm.playing.value != null) vm.engine.refreshBoost()
+            }
             err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(20.dp))
             Pill(if (loading) "Verbinde ..." else "Anmelden", primary = true) {
@@ -201,10 +208,6 @@ private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boole
     }
 }
 
-/** Deutsche Sender-/Kategorienamen (z.B. "DE: HD", "Deutschland", "DE | Doku") nach oben sortieren. */
-private fun deCategory(name: String): Boolean =
-    Regex("(?i)^\\s*\\[?(de|ger|deutsch)\\b").containsMatchIn(name) || name.contains("Deutschland", true)
-
 // ---------------------------------------------------------------- Main (Tabs)
 
 @Composable
@@ -214,36 +217,18 @@ fun MainScreen(vm: AppVM) {
     val loading by vm.loading.collectAsStateWithLifecycle()
     val err by vm.error.collectAsStateWithLifecycle()
     val homeRails by vm.homeRails.collectAsStateWithLifecycle()
+    val visibleRails by vm.visibleRails.collectAsStateWithLifecycle()
     val q by vm.query.collectAsStateWithLifecycle()
     val favs by vm.favs.collectAsStateWithLifecycle()
     val wide = LocalConfiguration.current.screenWidthDp >= 600
-
-    val rails: List<Rail> = remember(all, tab, q, homeRails) {
-        when (tab) {
-            Tab.HOME -> homeRails
-            Tab.SEARCH -> if (q.isBlank()) emptyList() else {
-                val f = all.filter { it.name.contains(q, true) }
-                listOf(
-                    Rail("Filme", f.filter { it.kind == Kind.MOVIE }.take(60)),
-                    Rail("Serien", f.filter { it.kind == Kind.SERIES }.take(60)),
-                    Rail("Live-TV", f.filter { it.kind == Kind.LIVE }.take(60)),
-                ).filter { it.items.isNotEmpty() }
-            }
-            else -> {
-                val kind = when (tab) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
-                val byKind = all.filter { it.kind == kind }
-                val dedup = if (kind == Kind.LIVE) byKind else vm.dedupe(byKind) // Live-Varianten (HD/SD) bewusst behalten
-                dedup.groupBy { it.group }.entries
-                    .sortedWith(compareBy({ !deCategory(it.key) }, { it.key }))
-                    .take(80).map { Rail(it.key, it.value.take(300)) }
-            }
-        }
-    }
+    // Berechnung passiert komplett im Hintergrund in der VM (vm.visibleRails) - hier nur noch anzeigen,
+    // sonst blockiert die Auswertung tausender Eintraege den UI-Thread beim Tab-Wechsel (ANR).
+    val rails = if (tab == Tab.HOME) homeRails else visibleRails
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         if (tab == Tab.HOME) item(key = "hero") { Hero(vm, wide) } else item(key = "bar") { TopBar(vm) }
         if (tab == Tab.SEARCH) item(key = "q") {
-            OutlinedTextField(q, { vm.query.value = it }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+            OutlinedTextField(q, { vm.setQuery(it) }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 placeholder = { Text("Titel oder Sender suchen") }, singleLine = true)
         }
         if (loading && all.isEmpty()) item(key = "ld") { Text("Lade Mediathek ...", color = Dim, modifier = Modifier.padding(24.dp)) }
@@ -254,9 +239,9 @@ fun MainScreen(vm: AppVM) {
         }
         rails.forEachIndexed { idx, r ->
             item(key = "r$idx${r.title}") {
-                val full = if (tab != Tab.HOME && tab != Tab.SEARCH) all.filter { it.group == r.title && it.kind == r.items.firstOrNull()?.kind } else r.items
+                val canOpenAll = tab != Tab.HOME && tab != Tab.SEARCH
                 RailRow(r, wide, favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) },
-                    onOpenAll = { vm.category.value = Rail(r.title, full) })
+                    onOpenAll = if (canOpenAll) ({ vm.category.value = r }) else null)
             }
         }
     }
@@ -268,29 +253,45 @@ private fun TopBar(vm: AppVM) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Wordmark(fontSize = 20.sp, modifier = Modifier.padding(end = 28.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(26.dp), modifier = Modifier.weight(1f)) {
-            items(Tab.values().toList()) { t -> TabChip(t.label, selected = t == tab) { vm.tab.value = t } }
+            items(Tab.values().toList()) { t -> TabChip(t.label, selected = t == tab) { vm.setTab(t) } }
         }
         Pill("⚙", Modifier.padding(start = 8.dp)) { vm.settings.value = true }
     }
 }
 
+// Logo-Farben: bewusst nicht das uebliche Pink/Cyan - gedecktes Petrol/Smaragd zu warmem Bernstein.
+val LogoTeal = Color(0xFF17E0A8)
+val LogoViolet = Color(0xFF6E6BFF)
+val LogoAmber = Color(0xFFFFB84D)
+
 /** Der Markenname selbst ist das Logo: die beiden mittleren "O" werden zu verschlungenen Ringen,
- *  statt einfach nur eingefaerbter Font zu sein. */
+ *  auf einer eigenen dunklen Plakette mit duennem Verlaufsrahmen statt reinem Text ohne Hintergrund. */
 @Composable
-fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modifier = Modifier) {
-    val grad = Brush.linearGradient(listOf(Cyan, Accent, Color(0xFFFF5CA8)))
+fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modifier = Modifier, plate: Boolean = true) {
+    val grad = Brush.linearGradient(listOf(LogoTeal, LogoViolet, LogoAmber))
     val style = androidx.compose.ui.text.TextStyle(fontSize = fontSize, brush = grad)
     val ringBox = (fontSize.value * 1.05f).dp
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("L", fontWeight = FontWeight.Black, style = style)
-        Spacer(Modifier.width((fontSize.value * 0.02f).dp))
-        LinkedRings(ringBox, grad)
-        Spacer(Modifier.width((fontSize.value * 0.02f).dp))
-        Text("Mi", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
-        Text("X", fontWeight = FontWeight.Black, style = androidx.compose.ui.text.TextStyle(
-            fontSize = fontSize, brush = Brush.linearGradient(listOf(Color(0xFFFF5CA8), Color(0xFF8B6BFF))),
-        ))
+    val content: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("L", fontWeight = FontWeight.Black, style = style)
+            Spacer(Modifier.width((fontSize.value * 0.02f).dp))
+            LinkedRings(ringBox, grad)
+            Spacer(Modifier.width((fontSize.value * 0.02f).dp))
+            Text("Mi", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
+            Text("X", fontWeight = FontWeight.Black, style = androidx.compose.ui.text.TextStyle(
+                fontSize = fontSize, brush = Brush.linearGradient(listOf(LogoAmber, LogoViolet)),
+            ))
+        }
     }
+    if (!plate) { Box(modifier) { content() }; return }
+    val padH = (fontSize.value * 0.4f).dp; val padV = (fontSize.value * 0.22f).dp
+    val shape = RoundedCornerShape((fontSize.value * 0.35f).dp)
+    Box(
+        modifier
+            .background(Brush.linearGradient(listOf(Color(0xFF0C1016), Color(0xFF161022))), shape)
+            .border(1.dp, Brush.linearGradient(listOf(LogoTeal.copy(alpha = 0.6f), LogoAmber.copy(alpha = 0.6f))), shape)
+            .padding(horizontal = padH, vertical = padV),
+    ) { content() }
 }
 
 @Composable

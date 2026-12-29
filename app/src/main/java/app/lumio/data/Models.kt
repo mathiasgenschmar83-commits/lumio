@@ -2,6 +2,14 @@ package app.lumio.data
 
 enum class Kind { LIVE, MOVIE, SERIES }
 
+// Einmal kompiliert statt bei jedem Zugriff neu - bei tausenden Items sonst spuerbar langsam (ANR-Gefahr).
+private val RX_PREFIX = Regex("^\\s*[|\\[(]?[A-Za-z]{2,3}[|\\])]?\\s*[:|\\-]\\s*")
+private val RX_BRACKETS = Regex("[\\[(][^\\])]*[\\])]")
+private val RX_QUALITY = Regex("(?i)\\b(4k|uhd|fhd|hd|sd|multi|german|deutsch)\\b")
+private val RX_SPACES = Regex("\\s+")
+private val RX_YEAR = Regex("\\b(19|20)\\d{2}\\b")
+private val RX_ZAP = Regex("(?i)\\b(hd|fhd|uhd|4k|sd|full\\s?hd|hevc|h265|backup|bak|\\d+)\\b")
+
 data class Item(
     val name: String,
     val url: String,
@@ -23,20 +31,18 @@ data class Item(
 
     val cleanTitle: String
         get() = name
-            .replace(Regex("^\\s*[|\\[(]?[A-Za-z]{2,3}[|\\])]?\\s*[:|\\-]\\s*"), "")
-            .replace(Regex("[\\[(][^\\])]*[\\])]"), " ")
-            .replace(Regex("(?i)\\b(4k|uhd|fhd|hd|sd|multi|german|deutsch)\\b"), " ")
-            .replace(Regex("\\s+"), " ").trim()
+            .replace(RX_PREFIX, "")
+            .replace(RX_BRACKETS, " ")
+            .replace(RX_QUALITY, " ")
+            .replace(RX_SPACES, " ").trim()
 
     val yearGuess: String?
         get() = year?.takeIf { it.length >= 4 }?.take(4)
-            ?: Regex("\\b(19|20)\\d{2}\\b").find(name)?.value
+            ?: RX_YEAR.find(name)?.value
 
     /** Gleicher Sender in anderer Aufloesung/Backup erkennen (z.B. "RTL HD" / "RTL FHD" / "RTL SD"). */
     val zapKey: String
-        get() = cleanTitle.lowercase()
-            .replace(Regex("(?i)\\b(hd|fhd|uhd|4k|sd|full\\s?hd|hevc|h265|backup|bak|\\d+)\\b"), "")
-            .replace(Regex("\\s+"), " ").trim()
+        get() = cleanTitle.lowercase().replace(RX_ZAP, "").replace(RX_SPACES, " ").trim()
 }
 
 data class Episode(
