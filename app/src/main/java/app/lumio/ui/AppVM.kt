@@ -47,8 +47,25 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private var metaJob: Job? = null
     private var tmLists: List<List<Tm>> = emptyList()
 
+    private var altIndex = 0
+
     init {
         if (prefs.configured) load() else settings.value = true
+        // Faellt ein Sender dauerhaft aus, automatisch dieselbe Sendung in anderer Aufloesung/Backup probieren,
+        // statt den Nutzer endlos vor einem haengenden Bild warten zu lassen.
+        engine.onCycleExhausted = { tryAlternate() }
+    }
+
+    private fun tryAlternate() {
+        val cur = playing.value ?: return
+        if (!cur.isLive) return
+        val alts = items.value.filter { it.kind == Kind.LIVE && it.zapKey == cur.zapKey && it.zapKey.isNotBlank() && it.key != cur.key }
+        if (alts.isEmpty()) return
+        altIndex = (altIndex + 1) % alts.size
+        val next = alts[altIndex]
+        epgInfo.value = "${next.cleanTitle} (andere Aufloesung/Backup)"
+        playing.value = next
+        engine.play(next)
     }
 
     fun save(mode: String, server: String, user: String, pass: String, m3u: String, omdb: String, tmdb: String) {
@@ -196,6 +213,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun play(i: Item, histFor: Item = i) {
+        altIndex = 0
         epgInfo.value = ""
         if (i.isLive && prefs.mode == "xtream") viewModelScope.launch {
             val e = repo.xtream().epg(i.id)

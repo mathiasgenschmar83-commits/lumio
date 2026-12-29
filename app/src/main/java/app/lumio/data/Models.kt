@@ -30,6 +30,12 @@ data class Item(
     val yearGuess: String?
         get() = year?.takeIf { it.length >= 4 }?.take(4)
             ?: Regex("\\b(19|20)\\d{2}\\b").find(name)?.value
+
+    /** Gleicher Sender in anderer Aufloesung/Backup erkennen (z.B. "RTL HD" / "RTL FHD" / "RTL SD"). */
+    val zapKey: String
+        get() = cleanTitle.lowercase()
+            .replace(Regex("(?i)\\b(hd|fhd|uhd|4k|sd|full\\s?hd|hevc|h265|backup|bak|\\d+)\\b"), "")
+            .replace(Regex("\\s+"), " ").trim()
 }
 
 data class Episode(

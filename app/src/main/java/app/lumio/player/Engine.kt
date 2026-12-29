@@ -38,6 +38,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 class Engine(private val ctx: Context, private val prefs: Prefs) {
     val status = MutableStateFlow("")
+    /** Wird nach jeder vollen Eskalations-Runde (5 Versuche) bei Live-TV aufgerufen - z.B. um auf
+     *  dieselbe Sendung in anderer Aufloesung/einen Backup-Stream auszuweichen (zappen statt warten). */
+    var onCycleExhausted: (() -> Unit)? = null
     private val h = Handler(Looper.getMainLooper())
     private val lowRam = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
         .let { it.isLowRamDevice || it.memoryClass <= 96 }
@@ -198,6 +201,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         }
         val delay = minOf(1000L shl minOf(attempt - 1, 4), 15_000L)
         status.value = "Verbindung wackelt - neuer Versuch $attempt"
+        if (live && attempt % 5 == 0) onCycleExhausted?.invoke()
         h.postDelayed(retryRun, delay)
     }
 

@@ -100,7 +100,7 @@ fun SetupScreen(vm: AppVM) {
                 }
                 Spacer(Modifier.height(18.dp))
             }
-            Text("LOOMiO", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-1).sp)
+            Wordmark(fontSize = 44.sp)
             Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Xtream-Login", primary = xt) { xt = true }
@@ -252,12 +252,45 @@ fun MainScreen(vm: AppVM) {
 private fun TopBar(vm: AppVM) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("LOOMiO", color = Accent, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 3.sp,
-            modifier = Modifier.padding(end = 20.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            items(Tab.values().toList()) { t -> Pill(t.label, primary = t == tab) { vm.tab.value = t } }
+        Wordmark(fontSize = 20.sp, modifier = Modifier.padding(end = 28.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(26.dp), modifier = Modifier.weight(1f)) {
+            items(Tab.values().toList()) { t -> TabChip(t.label, selected = t == tab) { vm.tab.value = t } }
         }
         Pill("⚙", Modifier.padding(start = 8.dp)) { vm.settings.value = true }
+    }
+}
+
+/** Der Markenname selbst ist das Logo: Verlauf statt Icon, dezentes Leuchten. */
+@Composable
+fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modifier = Modifier) {
+    Text(
+        "LOOMiO", fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, modifier = modifier,
+        style = androidx.compose.ui.text.TextStyle(
+            fontSize = fontSize,
+            brush = Brush.linearGradient(listOf(Cyan, Accent, Color(0xFFFF5CA8))),
+        ),
+    )
+}
+
+/** Unterstrichener Tab statt Pille - wirkt wie ein echtes Menue, nicht wie ein Chat-Button. */
+@Composable
+private fun TabChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Column(
+        Modifier.onFocusChanged { f = it.isFocused }.clickable(onClick = onClick).padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text, fontSize = 15.sp, letterSpacing = 0.3.sp,
+            fontWeight = if (selected || f) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else if (f) Cyan else Dim,
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier.height(2.5.dp).width(if (selected) 22.dp else if (f) 14.dp else 0.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) Brush.linearGradient(listOf(Cyan, Accent)) else Brush.linearGradient(listOf(Cyan, Cyan))),
+        )
     }
 }
 
