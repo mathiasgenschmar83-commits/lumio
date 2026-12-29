@@ -176,7 +176,13 @@ private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boole
                 OutlinedTextField(
                     tmp, { tmp = it }, Modifier.fillMaxWidth().focusRequester(fr), singleLine = true,
                     visualTransformation = if (secret && !showTmp) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                        // Password-Typ UND autoCorrect=false, sonst fuegt die TV-Tastatur bei "Autokorrektur" gern
+                        // heimlich ein Leerzeichen ein (genau das hat den Login vorhin zerschossen).
+                        keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text,
+                        autoCorrect = false,
+                    ),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { set(tmp); editing = false }),
                     trailingIcon = if (secret) ({
                         Text(if (showTmp) "Verbergen" else "Anzeigen", color = Accent, fontSize = 12.sp,
