@@ -38,6 +38,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val focus = MutableStateFlow<Item?>(null)
     val meta = MutableStateFlow<Meta?>(null)
     val detail = MutableStateFlow<Item?>(null)
+    val category = MutableStateFlow<Rail?>(null)
     val episodes = MutableStateFlow<List<Episode>>(emptyList())
     val playing = MutableStateFlow<Item?>(null)
     val settings = MutableStateFlow(false)
@@ -231,7 +232,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
-        engine.player.stop()
+        engine.stop()
         playing.value = null
     }
 
@@ -239,6 +240,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         playing.value != null -> { stop(); true }
         settings.value && items.value.isNotEmpty() -> { settings.value = false; true }
         detail.value != null -> { detail.value = null; true }
+        category.value != null -> { category.value = null; true }
         tab.value != Tab.HOME -> { tab.value = Tab.HOME; true }
         else -> false
     }

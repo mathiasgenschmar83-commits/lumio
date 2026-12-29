@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,10 +53,12 @@ fun LumioApp(vm: AppVM) {
             val playing by vm.playing.collectAsStateWithLifecycle()
             val settings by vm.settings.collectAsStateWithLifecycle()
             val detail by vm.detail.collectAsStateWithLifecycle()
+            val category by vm.category.collectAsStateWithLifecycle()
             when {
                 playing != null -> PlayerScreen(vm)
                 settings -> SetupScreen(vm)
                 detail != null -> DetailScreen(vm, detail!!)
+                category != null -> CategoryScreen(vm, category!!)
                 else -> MainScreen(vm)
             }
         }
@@ -243,7 +246,11 @@ fun MainScreen(vm: AppVM) {
                 color = Dim, modifier = Modifier.padding(24.dp))
         }
         rails.forEachIndexed { idx, r ->
-            item(key = "r$idx${r.title}") { RailRow(r, wide, favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) }) }
+            item(key = "r$idx${r.title}") {
+                val full = if (tab != Tab.HOME && tab != Tab.SEARCH) all.filter { it.group == r.title && it.kind == r.items.firstOrNull()?.kind } else r.items
+                RailRow(r, wide, favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) },
+                    onOpenAll = { vm.category.value = Rail(r.title, full) })
+            }
         }
     }
 }
@@ -260,16 +267,34 @@ private fun TopBar(vm: AppVM) {
     }
 }
 
-/** Der Markenname selbst ist das Logo: Verlauf statt Icon, dezentes Leuchten. */
+/** Der Markenname selbst ist das Logo: die beiden mittleren "O" werden zu verschlungenen Ringen,
+ *  statt einfach nur eingefaerbter Font zu sein. */
 @Composable
 fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modifier = Modifier) {
-    Text(
-        "LOOMiO", fontWeight = FontWeight.Black, letterSpacing = 0.5.sp, modifier = modifier,
-        style = androidx.compose.ui.text.TextStyle(
-            fontSize = fontSize,
-            brush = Brush.linearGradient(listOf(Cyan, Accent, Color(0xFFFF5CA8))),
-        ),
-    )
+    val grad = Brush.linearGradient(listOf(Cyan, Accent, Color(0xFFFF5CA8)))
+    val style = androidx.compose.ui.text.TextStyle(fontSize = fontSize, brush = grad)
+    val ringBox = (fontSize.value * 1.05f).dp
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text("L", fontWeight = FontWeight.Black, style = style)
+        Spacer(Modifier.width((fontSize.value * 0.02f).dp))
+        LinkedRings(ringBox, grad)
+        Spacer(Modifier.width((fontSize.value * 0.02f).dp))
+        Text("MiO", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
+    }
+}
+
+@Composable
+private fun LinkedRings(height: androidx.compose.ui.unit.Dp, brush: Brush) {
+    androidx.compose.foundation.Canvas(Modifier.height(height).width(height * 1.5f)) {
+        val r = size.height * 0.46f
+        val stroke = size.height * 0.2f
+        val cy = size.height / 2f
+        val c1 = androidx.compose.ui.geometry.Offset(size.width * 0.34f, cy)
+        val c2 = androidx.compose.ui.geometry.Offset(size.width * 0.66f, cy)
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(brush, radius = r, center = c1, style = st)
+        drawCircle(brush, radius = r, center = c2, style = st)
+    }
 }
 
 /** Unterstrichener Tab statt Pille - wirkt wie ein echtes Menue, nicht wie ein Chat-Button. */
@@ -325,6 +350,35 @@ private fun Hero(vm: AppVM, wide: Boolean) {
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("▶  Abspielen", primary = true) { if (item.kind == Kind.MOVIE || item.isLive) vm.play(item) else vm.open(item) }
                 Pill("Details") { vm.open(item) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Kategorie (volle Seite)
+
+@Composable
+fun CategoryScreen(vm: AppVM, rail: Rail) {
+    val favs by vm.favs.collectAsStateWithLifecycle()
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val isLive = rail.items.firstOrNull()?.kind == Kind.LIVE
+    val minCell = if (isLive) 160.dp else 110.dp
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill("‹ Zurueck") { vm.category.value = null }
+            Text(rail.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 16.dp))
+            Text("  ${rail.items.size}", color = Dim, fontSize = 15.sp)
+        }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minCell),
+            contentPadding = PaddingValues(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            gridItems(rail.items, key = { it.key }) { it ->
+                PosterCard(it, wide, it.key in favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) })
             }
         }
     }
@@ -419,6 +473,7 @@ fun PlayerScreen(vm: AppVM) {
     ) {
         AndroidView(
             factory = { c -> PlayerView(c).apply { player = vm.engine.player; keepScreenOn = true; useController = true; setShowSubtitleButton(true) } },
+            onRelease = { it.player = null }, // Surface sauber loesen, sonst haengt der naechste Start manchmal (Detaching-surface-Timeout)
             modifier = Modifier.fillMaxSize(),
         )
         if (epg.isNotEmpty()) {

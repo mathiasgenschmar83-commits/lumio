@@ -90,11 +90,22 @@ fun PosterCard(item: Item, wide: Boolean, fav: Boolean, onFocus: () -> Unit, onL
 }
 
 @Composable
-fun RailRow(rail: Rail, wide: Boolean, favs: Set<String>, onFocus: (Item) -> Unit, onLong: (Item) -> Unit, onClick: (Item) -> Unit) {
-    Text(
-        rail.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
-        modifier = Modifier.padding(start = 24.dp, top = 22.dp, bottom = 10.dp),
-    )
+fun RailRow(
+    rail: Rail, wide: Boolean, favs: Set<String>, onFocus: (Item) -> Unit, onLong: (Item) -> Unit, onClick: (Item) -> Unit,
+    onOpenAll: (() -> Unit)? = null,
+) {
+    var f by remember { mutableStateOf(false) }
+    Row(
+        Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 10.dp)
+            .let { if (onOpenAll != null) it.clip(RoundedCornerShape(8.dp)).onFocusChanged { s -> f = s.isFocused }.clickable { onOpenAll() } else it },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(rail.title, color = if (f) Cyan else Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+        if (onOpenAll != null) Text(
+            "Alle anzeigen  ›", color = if (f) Cyan else Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 10.dp).padding(top = 2.dp),
+        )
+    }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),

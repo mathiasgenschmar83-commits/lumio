@@ -229,6 +229,14 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         try { player.setVideoEffects(if (on) enhanceEffects else emptyList()) } catch (_: Exception) { enhanceOn = false }
     }
 
+    /** Beim bewussten Verlassen alle offenen Wiederverbindungsversuche kappen, sonst kann ein spaeter
+     *  feuernder alter Retry den naechsten, neu gestarteten Titel ueberschreiben. */
+    fun stop() {
+        h.removeCallbacks(retryRun)
+        retryPending = false
+        player.stop()
+    }
+
     fun release() {
         if (!live) prefs.setPos(url, player.currentPosition)
         h.removeCallbacksAndMessages(null)
