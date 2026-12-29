@@ -86,8 +86,16 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     private var dropStrikes = 0
     private var hasStartedOnce = false // erstes Laden (Manifest+Segmente) dauert normal laenger - kein Fehlalarm
 
-    private val enhanceEffects: List<Effect> by lazy {
-        listOf(Contrast(0.10f), HslAdjustment.Builder().adjustSaturation(10f).build())
+    /** Baut die Bildkorrektur live aus den aktuellen Einstellungen - nicht mehr fest verdrahtet,
+     *  damit Helligkeit/Saettigung echte Regler sind statt eines einzigen An/Aus-Looks. */
+    private fun buildEnhanceEffects(): List<Effect> {
+        val brightness = (prefs.brightness / 100f).coerceIn(-1f, 1f) // Prefs: -30..30 -> -0.3..0.3
+        val saturation = prefs.saturation.toFloat().coerceIn(-100f, 100f) // Prefs: -40..60, Standard 10 (alter fester Look)
+        return listOf(
+            Contrast(0.10f),
+            androidx.media3.effect.Brightness(brightness),
+            HslAdjustment.Builder().adjustSaturation(saturation).build(),
+        )
     }
 
     private val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -139,15 +147,16 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     }
 
     private var loud: android.media.audiofx.LoudnessEnhancer? = null
-
     private var bass: android.media.audiofx.BassBoost? = null
+    private var dyn: android.media.audiofx.DynamicsProcessing? = null
 
-    /** Lautstaerke- und Bass-Verstaerkung ueber die Standard-Audio-Effekte von Android - sicherer
-     *  als selbstgeschriebene Verstaerkung (kein Verzerrungs-/Absturzrisiko). */
+    /** Lautstaerke-, Bass-Verstaerkung und Auto-Lautstaerke (Limiter gegen zu laute Werbung) ueber
+     *  die Standard-Audio-Effekte von Android - sicherer als selbstgeschriebene Loesungen. */
     private fun applyAudioFx(sessionId: Int) {
         try { loud?.release() } catch (_: Exception) {}
         try { bass?.release() } catch (_: Exception) {}
-        loud = null; bass = null
+        try { dyn?.release() } catch (_: Exception) {}
+        loud = null; bass = null; dyn = null
         if (sessionId == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) return
         try {
             loud = android.media.audiofx.LoudnessEnhancer(sessionId).apply {
@@ -161,6 +170,23 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                 enabled = prefs.bass > 0
             }
         } catch (_: Exception) { bass = null }
+        // Auto-Lautstaerke: reiner Limiter (kein EQ/Kompressor-Band aktiv), zaehmt nur ploetzliche
+        // Lautstaerke-Spitzen (z.B. Werbung), laesst normale Dialoge unangetastet. API ab Android 9.
+        if (prefs.autoLevel && android.os.Build.VERSION.SDK_INT >= 28) {
+            try {
+                val cfg = android.media.audiofx.DynamicsProcessing.Config.Builder(
+                    android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION, 2,
+                    false, 0, false, 0, false, 0, true,
+                ).build()
+                dyn = android.media.audiofx.DynamicsProcessing(0, sessionId, cfg).apply {
+                    val limiter = android.media.audiofx.DynamicsProcessing.Limiter(
+                        true, true, 0, 3f, 160f, 4f, -3f, 0f,
+                    )
+                    setLimiterAllChannelsTo(limiter)
+                    enabled = true
+                }
+            } catch (_: Exception) { dyn = null }
+        }
     }
 
     fun refreshAudioFx() = applyAudioFx(player.audioSessionId)
@@ -266,10 +292,13 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     }
 
     private fun setEnhance(on: Boolean) {
-        if (enhanceOn == on) return
+        if (!on && !enhanceOn) return
         enhanceOn = on
-        try { player.setVideoEffects(if (on) enhanceEffects else emptyList()) } catch (_: Exception) { enhanceOn = false }
+        try { player.setVideoEffects(if (on) buildEnhanceEffects() else emptyList()) } catch (_: Exception) { enhanceOn = false }
     }
+
+    /** Helligkeit/Saettigung geaendert, waehrend die Bildverbesserung bereits laeuft - sofort uebernehmen. */
+    fun refreshEnhance() { if (enhanceOn) setEnhance(true) }
 
     /** Beim bewussten Verlassen alle offenen Wiederverbindungsversuche kappen, sonst kann ein spaeter
      *  feuernder alter Retry den naechsten, neu gestarteten Titel ueberschreiben. */
@@ -285,6 +314,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         try { cm.unregisterNetworkCallback(net) } catch (_: Exception) {}
         try { loud?.release() } catch (_: Exception) {}
         try { bass?.release() } catch (_: Exception) {}
+        try { dyn?.release() } catch (_: Exception) {}
         player.release()
     }
 }

@@ -145,6 +145,9 @@ private enum class SettingsSection(val title: String, val subtitle: String) {
 @Composable
 private fun SettingsMenu(vm: AppVM) {
     var section by remember { mutableStateOf<SettingsSection?>(null) }
+    // Zurueck in der Fernbedienung geht erst einen Schritt im Menue zurueck (zur Kategorieliste),
+    // statt gleich die kompletten Einstellungen zu verlassen - wie bei einem echten TV-Menue.
+    BackHandler(enabled = section != null) { section = null }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
             Spacer(Modifier.height(16.dp))
@@ -221,8 +224,18 @@ private fun AccountSection(vm: AppVM) {
 @Composable
 private fun VideoSection(vm: AppVM) {
     val p = vm.prefs
+    Text(
+        "Verbessert Kontrast, Helligkeit und Farben beim Abspielen. 'Auto' schaltet sich nur auf " +
+            "Geraeten ein, die genug Leistung dafuer haben, damit nichts ruckelt.",
+        color = Dim, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 14.dp),
+    )
     var enh by remember { mutableStateOf(p.enhance) }
     EnhanceRow(enh) { v -> enh = v; p.enhance = v; if (vm.playing.value != null) vm.engine.setEnhanceNow(v == "on") }
+    Spacer(Modifier.height(4.dp))
+    var bright by remember { mutableStateOf(p.brightness) }
+    SignedSlider("Helligkeit", bright, -30, 30) { bright = it; p.brightness = it; vm.engine.refreshEnhance() }
+    var sat by remember { mutableStateOf(p.saturation) }
+    SignedSlider("Farbsaettigung", sat, -40, 60) { sat = it; p.saturation = it; vm.engine.refreshEnhance() }
 }
 
 @Composable
@@ -235,6 +248,16 @@ private fun AudioSection(vm: AppVM) {
     var bass by remember { mutableStateOf(p.bass) }
     LevelSlider("Bass-Verstaerker", bass, { "+$it%" }) {
         bass = it; p.bass = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Daempft ploetzliche Lautstaerke-Spitzen automatisch ab - z.B. wenn Werbung lauter ist als " +
+            "der Film. Normale Dialoge bleiben unveraendert.",
+        color = Dim, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 10.dp),
+    )
+    var autoLevel by remember { mutableStateOf(p.autoLevel) }
+    Pill("Auto-Lautstaerke: " + if (autoLevel) "An" else "Aus") {
+        autoLevel = !autoLevel; p.autoLevel = autoLevel; if (vm.playing.value != null) vm.engine.refreshAudioFx()
     }
 }
 
@@ -265,6 +288,25 @@ private fun HelpSection(vm: AppVM) {
  * TV-taugliches Eingabefeld: zeigt nur eine Zeile, die man mit der Fernbedienung ueberspringen kann,
  * ohne dass dabei die Tastatur aufspringt. Erst ein Klick/OK oeffnet einen Dialog mit Tastatur.
  */
+/** Regler fuer Werte, die auch negativ sein duerfen (Helligkeit, Saettigung) - Mitte ist neutral. */
+@Composable
+private fun SignedSlider(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (value == 0) "Neutral" else (if (value > 0) "+$value" else "$value"), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        androidx.compose.material3.Slider(
+            value = value.toFloat(), onValueChange = { onChange(it.toInt()) },
+            valueRange = min.toFloat()..max.toFloat(),
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0x26FFFFFF),
+            ),
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
 /** Echter Stufenregler mit Prozentanzeige statt eines Buttons, der nur Textfetzen durchklickt. */
 @Composable
 private fun LevelSlider(label: String, percent: Int, suffix: (Int) -> String, onChange: (Int) -> Unit) {
