@@ -21,13 +21,22 @@ class Xtream(server: String, private val user: String, private val pass: String,
     private fun get(url: String) = http.newCall(Request.Builder().url(url).header("User-Agent", "Lumio/1.0").build()).execute()
 
     suspend fun login(): String? = withContext(Dispatchers.IO) {
-        get(api(null)).use { r ->
-            if (!r.isSuccessful) return@withContext "Server antwortet mit HTTP ${r.code}"
-            val j = JSONObject(r.body!!.string())
-            val ui = j.optJSONObject("user_info") ?: return@withContext "Ungueltige Antwort (kein Xtream-Server?)"
-            if (ui.optString("auth") != "1") "Login abgelehnt (Benutzer/Passwort pruefen)"
-            else if (ui.optString("status").let { it.isNotEmpty() && !it.equals("Active", true) }) "Konto: ${ui.optString("status")}"
-            else null
+        try {
+            get(api(null)).use { r ->
+                if (!r.isSuccessful) {
+                    val body = r.body?.string()?.take(500) ?: ""
+                    android.util.Log.e("Lumio", "Login HTTP ${r.code} von $base - Antwort: $body")
+                    return@withContext "Server antwortet mit HTTP ${r.code}" + if (body.isNotBlank()) " ($body)" else ""
+                }
+                val j = JSONObject(r.body!!.string())
+                val ui = j.optJSONObject("user_info") ?: return@withContext "Ungueltige Antwort (kein Xtream-Server?)"
+                if (ui.optString("auth") != "1") "Login abgelehnt (Benutzer/Passwort pruefen)"
+                else if (ui.optString("status").let { it.isNotEmpty() && !it.equals("Active", true) }) "Konto: ${ui.optString("status")}"
+                else null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("Lumio", "Login-Fehler zu $base", e)
+            "Verbindung fehlgeschlagen: ${e.javaClass.simpleName} ${e.message}"
         }
     }
 
