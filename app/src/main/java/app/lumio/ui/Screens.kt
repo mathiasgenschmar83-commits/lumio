@@ -3,6 +3,7 @@ package app.lumio.ui
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.key.Key
@@ -98,7 +100,7 @@ fun SetupScreen(vm: AppVM) {
                 }
                 Spacer(Modifier.height(18.dp))
             }
-            Text("Lumio", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-1).sp)
+            Text("LOOMiO", fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-1).sp)
             Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Xtream-Login", primary = xt) { xt = true }
@@ -244,7 +246,7 @@ fun MainScreen(vm: AppVM) {
 private fun TopBar(vm: AppVM) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("LUMIO", color = Accent, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 3.sp,
+        Text("LOOMiO", color = Accent, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 3.sp,
             modifier = Modifier.padding(end = 20.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             items(Tab.values().toList()) { t -> Pill(t.label, primary = t == tab) { vm.tab.value = t } }
