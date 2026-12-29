@@ -123,6 +123,23 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("\\s(19|20)\\d{2}$"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
 
+    /** Derselbe Film/dieselbe Serie liegt bei manchen Anbietern mehrfach vor (verschiedene Mirror-Server
+     *  wegen Last). Das soll nur einmal auftauchen - der beste Treffer gewinnt (Bewertung, dann Poster, dann neuester). */
+    fun dedupe(list: List<Item>): List<Item> {
+        val seen = LinkedHashMap<String, Item>()
+        for (it in list) {
+            val k = norm(it.cleanTitle) + "|" + (it.yearGuess ?: "")
+            val ex = seen[k]
+            val better = ex == null || when {
+                it.rating != ex.rating -> it.rating > ex.rating
+                (it.logo != null) != (ex.logo != null) -> it.logo != null
+                else -> it.added > ex.added
+            }
+            if (better) seen[k] = it
+        }
+        return seen.values.toList()
+    }
+
     /** Startseite: TMDB-Trends mit der Mediathek abgleichen, statt nach Upload-Datum zu sortieren.
      *  Bei tausenden Eintraegen ist das rechenintensiv - deshalb im Hintergrund, sonst friert die
      *  Oberflaeche ein (hat vorher beim Klick auf "Abspielen" zu einem ANR gefuehrt). */
@@ -131,8 +148,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private fun rebuildNow() {
         val all = items.value
         if (all.isEmpty()) return
-        val movies = all.filter { it.kind == Kind.MOVIE }
-        val series = all.filter { it.kind == Kind.SERIES }
+        val movies = dedupe(all.filter { it.kind == Kind.MOVIE })
+        val series = dedupe(all.filter { it.kind == Kind.SERIES })
         val byKey = all.associateBy { it.key }
         val mIdx = HashMap<String, Item>(); val sIdx = HashMap<String, Item>()
         movies.forEach { mIdx.putIfAbsent(norm(it.cleanTitle), it) }

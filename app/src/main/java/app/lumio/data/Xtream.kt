@@ -93,13 +93,14 @@ class Xtream(server: String, private val user: String, private val pass: String,
         val c = cats("get_vod_categories")
         val out = ArrayList<Item>(8192)
         readArray(api("get_vod_streams"),
-            setOf("name", "stream_id", "stream_icon", "category_id", "rating", "added", "container_extension", "tmdb", "year")) { m ->
+            setOf("name", "stream_id", "stream_icon", "category_id", "rating", "added", "container_extension", "tmdb", "year", "trailer")) { m ->
             val id = m["stream_id"] ?: return@readArray
             val ext = m["container_extension"]?.ifBlank { null } ?: "mp4"
             out.add(Item(m["name"] ?: "?", "$base/movie/$user/$pass/$id.$ext", m["stream_icon"]?.ifBlank { null },
                 c[m["category_id"]] ?: "Filme", Kind.MOVIE, id = id, year = m["year"]?.ifBlank { null },
                 rating = m["rating"]?.toDoubleOrNull() ?: 0.0, tmdbId = m["tmdb"]?.takeIf { it.isNotBlank() && it != "0" },
-                added = m["added"]?.toLongOrNull() ?: 0L, ext = ext))
+                added = m["added"]?.toLongOrNull() ?: 0L, ext = ext,
+                trailer = m["trailer"]?.takeIf { it.isNotBlank() && it != "0" }))
         }
         out
     }

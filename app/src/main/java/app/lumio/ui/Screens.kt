@@ -201,6 +201,10 @@ private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boole
     }
 }
 
+/** Deutsche Sender-/Kategorienamen (z.B. "DE: HD", "Deutschland", "DE | Doku") nach oben sortieren. */
+private fun deCategory(name: String): Boolean =
+    Regex("(?i)^\\s*\\[?(de|ger|deutsch)\\b").containsMatchIn(name) || name.contains("Deutschland", true)
+
 // ---------------------------------------------------------------- Main (Tabs)
 
 @Composable
@@ -227,7 +231,10 @@ fun MainScreen(vm: AppVM) {
             }
             else -> {
                 val kind = when (tab) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
-                all.filter { it.kind == kind }.groupBy { it.group }.entries.sortedBy { it.key }
+                val byKind = all.filter { it.kind == kind }
+                val dedup = if (kind == Kind.LIVE) byKind else vm.dedupe(byKind) // Live-Varianten (HD/SD) bewusst behalten
+                dedup.groupBy { it.group }.entries
+                    .sortedWith(compareBy({ !deCategory(it.key) }, { it.key }))
                     .take(80).map { Rail(it.key, it.value.take(300)) }
             }
         }
@@ -279,7 +286,10 @@ fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modi
         Spacer(Modifier.width((fontSize.value * 0.02f).dp))
         LinkedRings(ringBox, grad)
         Spacer(Modifier.width((fontSize.value * 0.02f).dp))
-        Text("MiO", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
+        Text("Mi", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
+        Text("X", fontWeight = FontWeight.Black, style = androidx.compose.ui.text.TextStyle(
+            fontSize = fontSize, brush = Brush.linearGradient(listOf(Color(0xFFFF5CA8), Color(0xFF8B6BFF))),
+        ))
     }
 }
 
@@ -308,13 +318,13 @@ private fun TabChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text, fontSize = 15.sp, letterSpacing = 0.3.sp,
             fontWeight = if (selected || f) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.White else if (f) Cyan else Dim,
+            color = if (selected) Color.White else if (f) Focus else Dim,
         )
         Spacer(Modifier.height(6.dp))
         Box(
             Modifier.height(2.5.dp).width(if (selected) 22.dp else if (f) 14.dp else 0.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) Brush.linearGradient(listOf(Cyan, Accent)) else Brush.linearGradient(listOf(Cyan, Cyan))),
+                .background(if (selected) Brush.linearGradient(listOf(Focus, Accent)) else Brush.linearGradient(listOf(Focus, Focus))),
         )
     }
 }
@@ -347,12 +357,19 @@ private fun Hero(vm: AppVM, wide: Boolean) {
                 Text(it, color = Color(0xFFD5D9E3), fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp))
             }
+            val ctx = LocalContext.current
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("▶  Abspielen", primary = true) { if (item.kind == Kind.MOVIE || item.isLive) vm.play(item) else vm.open(item) }
                 Pill("Details") { vm.open(item) }
+                if (item.trailer != null) Pill("Trailer") { openTrailer(ctx, item.trailer) }
             }
         }
     }
+}
+
+private fun openTrailer(ctx: android.content.Context, idOrUrl: String) {
+    val url = if (idOrUrl.startsWith("http")) idOrUrl else "https://www.youtube.com/watch?v=$idOrUrl"
+    try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {}
 }
 
 // ---------------------------------------------------------------- Kategorie (volle Seite)
@@ -415,8 +432,10 @@ fun DetailScreen(vm: AppVM, item: Item) {
                         Text(it, color = Color(0xFFD5D9E3), fontSize = 15.sp, lineHeight = 22.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 10.dp))
                     }
+                    val ctx = LocalContext.current
                     Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (item.kind == Kind.MOVIE) Pill("▶  Abspielen", primary = true) { vm.play(item) }
+                        if (item.trailer != null) Pill("Trailer") { openTrailer(ctx, item.trailer) }
                         Pill("Zurueck") { vm.detail.value = null }
                     }
                 }
@@ -472,7 +491,13 @@ fun PlayerScreen(vm: AppVM) {
         },
     ) {
         AndroidView(
-            factory = { c -> PlayerView(c).apply { player = vm.engine.player; keepScreenOn = true; useController = true; setShowSubtitleButton(true) } },
+            factory = { c ->
+                PlayerView(c).apply {
+                    player = vm.engine.player; keepScreenOn = true; useController = true; setShowSubtitleButton(true)
+                    setShowFastForwardButton(true); setShowRewindButton(true)
+                    controllerShowTimeoutMs = 4000
+                }
+            },
             onRelease = { it.player = null }, // Surface sauber loesen, sonst haengt der naechste Start manchmal (Detaching-surface-Timeout)
             modifier = Modifier.fillMaxSize(),
         )

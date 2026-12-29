@@ -15,6 +15,7 @@ data class Item(
     val added: Long = 0,
     val plot: String? = null,
     val ext: String = "",
+    val trailer: String? = null,
 ) {
     val key: String get() = kind.name + ":" + (if (id.isNotEmpty()) id else url)
     val isLive: Boolean get() = kind == Kind.LIVE

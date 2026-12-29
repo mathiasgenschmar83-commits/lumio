@@ -66,7 +66,12 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                 .setBufferDurationsMs(20_000, if (lowRam) 30_000 else 60_000, 2_000, 5_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
-        ).build()
+        )
+        // 10s-Spruenge, auf schwachen Geraeten/TV-Sticks fuehrt exaktes Frame-Seeking sonst zu langen Haengern
+        .setSeekForwardIncrementMs(10_000)
+        .setSeekBackIncrementMs(10_000)
+        .build()
+        .apply { setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC) }
 
     private var url = ""
     private var live = true

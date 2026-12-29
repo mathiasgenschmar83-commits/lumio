@@ -34,6 +34,7 @@ val Surf = Color(0xFF141726)
 val Surf2 = Color(0xFF1C2038)
 val Accent = Color(0xFF8B6BFF)
 val Cyan = Color(0xFF36E7FF)
+val Focus = Color(0xFFC77DFF) // Fokus-Hervorhebung: warmes Violett statt Hellblau
 val Dim = Color(0xFFA0A6BE)
 val Gold = Color(0xFFFFD166)
 val Err = Color(0xFFFF6B6B)
@@ -45,7 +46,7 @@ fun Pill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, 
     val bg = when { f -> Color.White; primary -> Accent; else -> Color(0x33FFFFFF) }
     Box(
         modifier.scale(if (f) 1.05f else 1f)
-            .shadow(if (f) 16.dp else 0.dp, shape, ambientColor = Accent, spotColor = Cyan)
+            .shadow(if (f) 16.dp else 0.dp, shape, ambientColor = Accent, spotColor = Focus)
             .clip(shape).background(bg)
             .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -64,9 +65,9 @@ fun PosterCard(item: Item, wide: Boolean, fav: Boolean, onFocus: () -> Unit, onL
         Box(
             Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f)
                 .scale(if (f) 1.07f else 1f)
-                .shadow(if (f) 22.dp else 3.dp, shape, ambientColor = Accent, spotColor = Cyan)
+                .shadow(if (f) 22.dp else 3.dp, shape, ambientColor = Accent, spotColor = Focus)
                 .clip(shape).background(Surf)
-                .border(if (f) 2.5.dp else 0.dp, if (f) Cyan else Color.Transparent, shape)
+                .border(if (f) 2.5.dp else 0.dp, if (f) Focus else Color.Transparent, shape)
                 .onFocusChanged { f = it.isFocused; if (it.isFocused) onFocus() }
                 .combinedClickable(onClick = onClick, onLongClick = onLong),
             contentAlignment = Alignment.Center,
@@ -100,9 +101,9 @@ fun RailRow(
             .let { if (onOpenAll != null) it.clip(RoundedCornerShape(8.dp)).onFocusChanged { s -> f = s.isFocused }.clickable { onOpenAll() } else it },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(rail.title, color = if (f) Cyan else Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+        Text(rail.title, color = if (f) Focus else Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
         if (onOpenAll != null) Text(
-            "Alle anzeigen  ›", color = if (f) Cyan else Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            "Alle anzeigen  ›", color = if (f) Focus else Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 10.dp).padding(top = 2.dp),
         )
     }
