@@ -84,6 +84,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
     private var saveTick = 0
     private var enhanceOn = false
     private var dropStrikes = 0
+    private var hasStartedOnce = false // erstes Laden (Manifest+Segmente) dauert normal laenger - kein Fehlalarm
 
     private val enhanceEffects: List<Effect> by lazy {
         listOf(Contrast(0.10f), HslAdjustment.Builder().adjustSaturation(10f).build())
@@ -105,6 +106,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                     bufferingSince = 0
                     if (stableSince == 0L) stableSince = now
                     if (player.playWhenReady) {
+                        hasStartedOnce = true
                         if (!live) {
                             lastPos = player.currentPosition
                             if (++saveTick % 5 == 0) prefs.setPos(url, lastPos)
@@ -120,8 +122,12 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                     stableSince = 0
                     if (bufferingSince == 0L) bufferingSince = now
                     val waited = now - bufferingSince
-                    if (waited > 30_000 && !retryPending) scheduleRetry()
-                    else if (waited > 6_000 && now - lastStep > 6_000 && level < ladder.size - 1) {
+                    // Erstes Laden (Manifest + erste Segmente) dauert normal laenger als ein Haenger
+                    // mitten in der Wiedergabe - dafuer nicht sofort "Verbindung wackelt" anzeigen.
+                    val slowThreshold = if (hasStartedOnce) 6_000 else 18_000
+                    val giveUpThreshold = if (hasStartedOnce) 30_000 else 45_000
+                    if (waited > giveUpThreshold && !retryPending) scheduleRetry()
+                    else if (waited > slowThreshold && now - lastStep > slowThreshold && level < ladder.size - 1) {
                         level++; lastStep = now; applyQuality()
                         status.value = "Schwache Leitung - Qualitaet angepasst"
                     }
@@ -134,10 +140,14 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
 
     private var loud: android.media.audiofx.LoudnessEnhancer? = null
 
-    /** Lautstaerke-Verstaerkung ueber die normalen 100% hinaus (bis +20dB), fuer leise Streams. */
-    private fun applyBoost(sessionId: Int) {
+    private var bass: android.media.audiofx.BassBoost? = null
+
+    /** Lautstaerke- und Bass-Verstaerkung ueber die Standard-Audio-Effekte von Android - sicherer
+     *  als selbstgeschriebene Verstaerkung (kein Verzerrungs-/Absturzrisiko). */
+    private fun applyAudioFx(sessionId: Int) {
         try { loud?.release() } catch (_: Exception) {}
-        loud = null
+        try { bass?.release() } catch (_: Exception) {}
+        loud = null; bass = null
         if (sessionId == androidx.media3.common.C.AUDIO_SESSION_ID_UNSET) return
         try {
             loud = android.media.audiofx.LoudnessEnhancer(sessionId).apply {
@@ -145,13 +155,20 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
                 enabled = prefs.boost > 0
             }
         } catch (_: Exception) { loud = null }
+        try {
+            bass = android.media.audiofx.BassBoost(0, sessionId).apply {
+                setStrength((prefs.bass * 10).toInt().coerceIn(0, 1000).toShort())
+                enabled = prefs.bass > 0
+            }
+        } catch (_: Exception) { bass = null }
     }
 
-    fun refreshBoost() = applyBoost(player.audioSessionId)
+    fun refreshAudioFx() = applyAudioFx(player.audioSessionId)
+    fun setEnhanceNow(on: Boolean) = setEnhance(on)
 
     init {
         player.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(sessionId: Int) = applyBoost(sessionId)
+            override fun onAudioSessionIdChanged(sessionId: Int) = applyAudioFx(sessionId)
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.e("Lumio", "Playback error (code=${error.errorCode} ${error.errorCodeName}) on $url", error)
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -191,6 +208,8 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         }
         attempt = 0
         retryPending = false
+        hasStartedOnce = false
+        bufferingSince = 0
         h.removeCallbacks(retryRun)
         level = baseLevel
         forceLowest = false
@@ -265,6 +284,7 @@ class Engine(private val ctx: Context, private val prefs: Prefs) {
         h.removeCallbacksAndMessages(null)
         try { cm.unregisterNetworkCallback(net) } catch (_: Exception) {}
         try { loud?.release() } catch (_: Exception) {}
+        try { bass?.release() } catch (_: Exception) {}
         player.release()
     }
 }

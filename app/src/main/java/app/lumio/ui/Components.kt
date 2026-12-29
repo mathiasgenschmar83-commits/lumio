@@ -28,28 +28,30 @@ import app.lumio.data.Kind
 import app.lumio.data.Rail
 import coil.compose.AsyncImage
 
-// Futuristische Palette: tiefes Blau-Schwarz statt reinem Grau, Neon-Violett + Cyan als Akzente (passend zum Logo).
-val Bg = Color(0xFF0A0C16)
-val Surf = Color(0xFF141726)
-val Surf2 = Color(0xFF1C2038)
-val Accent = Color(0xFF8B6BFF)
-val Cyan = Color(0xFF36E7FF)
-val Focus = Color(0xFFC77DFF) // Fokus-Hervorhebung: warmes Violett statt Hellblau
-val Dim = Color(0xFFA0A6BE)
+// Zurueckhaltende, moderne Palette: Graphit statt Blau-Schwarz, ein einzelner Smaragd-Akzent -
+// bewusst kein Lila/Pink/Hellblau mehr (das Logo behaelt seine eigene, separate Farbgebung).
+val Bg = Color(0xFF0D0F12)
+val Surf = Color(0xFF17191E)
+val Surf2 = Color(0xFF20232A)
+val Accent = Color(0xFF1FC98E)
+val Cyan = Accent // Alias, damit alte Verweise weiter kompilieren
+val Focus = Accent
+val Dim = Color(0xFF9BA1AC)
 val Gold = Color(0xFFFFD166)
 val Err = Color(0xFFFF6B6B)
 
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(26.dp)
-    val bg = when { f -> Color.White; primary -> Accent; else -> Color(0x33FFFFFF) }
+    val shape = RoundedCornerShape(8.dp) // eckig statt oval - keine Pillenform mehr im ganzen Programm
+    val bg = when { f -> Accent; primary -> Color(0xFF242830); else -> Color(0x1FFFFFFF) }
     Box(
-        modifier.scale(if (f) 1.05f else 1f)
-            .shadow(if (f) 16.dp else 0.dp, shape, ambientColor = Accent, spotColor = Focus)
+        modifier
+            .shadow(if (f) 10.dp else 0.dp, shape, ambientColor = Accent, spotColor = Accent)
             .clip(shape).background(bg)
+            .border(1.dp, if (primary && !f) Accent.copy(alpha = 0.55f) else Color.Transparent, shape)
             .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (f) Color.Black else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.2.sp) }
 }

@@ -104,12 +104,14 @@ fun SetupScreen(vm: AppVM) {
                 Spacer(Modifier.height(18.dp))
             }
             Wordmark(fontSize = 44.sp)
-            Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
+            Text("Optionen", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+
+            SectionTitle("Zugang")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Xtream-Login", primary = xt) { xt = true }
                 Pill("M3U-Link", primary = !xt) { xt = false }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             if (xt) {
                 if (app.lumio.BuildConfig.DEFAULT_SERVER.isBlank()) Field(server, { server = it }, "Server (z.B. http://example.com:8080)")
                 Field(user, { user = it }, "Benutzername")
@@ -117,22 +119,32 @@ fun SetupScreen(vm: AppVM) {
             } else {
                 Field(m3u, { m3u = it }, "M3U-URL")
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Optional fuer Startseite & Bewertungen", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+
+            SectionTitle("Startseite & Bewertungen")
             Field(tmdb, { tmdb = it }, "TMDB-Key (aktuelle Trends)")
             Field(omdb, { omdb = it }, "OMDb-Key (IMDb-Wertung)")
+
+            SectionTitle("Bild")
             var enh by remember { mutableStateOf(p.enhance) }
-            Spacer(Modifier.height(10.dp))
             Pill("Bildverbesserung: " + when (enh) { "on" -> "An"; "off" -> "Aus"; else -> "Auto (nur wenn das Geraet es schafft)" }) {
                 enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
                 p.enhance = enh
+                if (vm.playing.value != null) vm.engine.setEnhanceNow(enh == "on")
             }
+
+            SectionTitle("Ton")
             var boost by remember { mutableStateOf(p.boost) }
-            Spacer(Modifier.height(8.dp))
             Pill("Lautstaerke-Verstaerker: " + if (boost == 0) "Aus" else "+${boost / 5}dB") {
                 boost = (boost + 25) % 125 // 0,25,50,75,100% -> entspricht 0/5/10/15/20 dB
                 p.boost = boost
-                if (vm.playing.value != null) vm.engine.refreshBoost()
+                if (vm.playing.value != null) vm.engine.refreshAudioFx()
+            }
+            Spacer(Modifier.height(8.dp))
+            var bass by remember { mutableStateOf(p.bass) }
+            Pill("Bass-Verstaerker: " + if (bass == 0) "Aus" else "+$bass%") {
+                bass = (bass + 25) % 125
+                p.bass = bass
+                if (vm.playing.value != null) vm.engine.refreshAudioFx()
             }
             err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(20.dp))
@@ -147,6 +159,14 @@ fun SetupScreen(vm: AppVM) {
  * TV-taugliches Eingabefeld: zeigt nur eine Zeile, die man mit der Fernbedienung ueberspringen kann,
  * ohne dass dabei die Tastatur aufspringt. Erst ein Klick/OK oeffnet einen Dialog mit Tastatur.
  */
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(), color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
+        modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
+    )
+}
+
 @Composable
 private fun Field(v: String, set: (String) -> Unit, label: String, secret: Boolean = false) {
     var f by remember { mutableStateOf(false) }
@@ -255,7 +275,7 @@ private fun TopBar(vm: AppVM) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(26.dp), modifier = Modifier.weight(1f)) {
             items(Tab.values().toList()) { t -> TabChip(t.label, selected = t == tab) { vm.setTab(t) } }
         }
-        Pill("⚙", Modifier.padding(start = 8.dp)) { vm.settings.value = true }
+        Pill("Optionen", Modifier.padding(start = 8.dp)) { vm.settings.value = true }
     }
 }
 
@@ -376,11 +396,23 @@ private fun openTrailer(ctx: android.content.Context, idOrUrl: String) {
 // ---------------------------------------------------------------- Kategorie (volle Seite)
 
 @Composable
+private enum class SortBy(val label: String) { DEFAULT("Standard"), NEW("Neu zuerst"), RATING("Beste Bewertung"), AZ("A-Z") }
+
+@Composable
 fun CategoryScreen(vm: AppVM, rail: Rail) {
     val favs by vm.favs.collectAsStateWithLifecycle()
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val isLive = rail.items.firstOrNull()?.kind == Kind.LIVE
     val minCell = if (isLive) 160.dp else 110.dp
+    var sort by remember(rail.title) { mutableStateOf(SortBy.DEFAULT) }
+    val sorted = remember(rail.items, sort) {
+        when (sort) {
+            SortBy.DEFAULT -> rail.items
+            SortBy.NEW -> rail.items.sortedByDescending { it.added }
+            SortBy.RATING -> rail.items.sortedByDescending { it.rating }
+            SortBy.AZ -> rail.items.sortedBy { it.cleanTitle.lowercase() }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill("‹ Zurueck") { vm.category.value = null }
@@ -388,6 +420,10 @@ fun CategoryScreen(vm: AppVM, rail: Rail) {
                 modifier = Modifier.padding(start = 16.dp))
             Text("  ${rail.items.size}", color = Dim, fontSize = 15.sp)
         }
+        if (!isLive) LazyRow(
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) { items(SortBy.values().toList()) { s -> Pill(s.label, primary = s == sort) { sort = s } } }
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
             columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minCell),
             contentPadding = PaddingValues(20.dp),
@@ -395,7 +431,7 @@ fun CategoryScreen(vm: AppVM, rail: Rail) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.weight(1f),
         ) {
-            gridItems(rail.items, key = { it.key }) { it ->
+            gridItems(sorted, key = { it.key }) { it ->
                 PosterCard(it, wide, it.key in favs, { vm.onFocus(it) }, { vm.toggleFav(it) }, { vm.open(it) })
             }
         }
@@ -493,13 +529,13 @@ fun PlayerScreen(vm: AppVM) {
     ) {
         AndroidView(
             factory = { c ->
-                PlayerView(c).apply {
-                    player = vm.engine.player; keepScreenOn = true; useController = true; setShowSubtitleButton(true)
-                    setShowFastForwardButton(true); setShowRewindButton(true)
-                    controllerShowTimeoutMs = 4000
-                }
+                // Aus XML aufblasen statt in Code zu bauen: nur so laesst sich TextureView statt SurfaceView
+                // erzwingen - SurfaceView haengt sich auf diesem Chipsatz beim Verlassen manchmal auf
+                // ("Detaching surface timed out"), TextureView hat dieses Problem nicht.
+                val v = android.view.LayoutInflater.from(c).inflate(app.lumio.R.layout.player_view, null) as PlayerView
+                v.apply { player = vm.engine.player; keepScreenOn = true; controllerShowTimeoutMs = 4000 }
             },
-            onRelease = { it.player = null }, // Surface sauber loesen, sonst haengt der naechste Start manchmal (Detaching-surface-Timeout)
+            onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
         if (epg.isNotEmpty()) {
@@ -511,6 +547,37 @@ fun PlayerScreen(vm: AppVM) {
             Text(status, color = Color.White, fontSize = 14.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
                     .clip(RoundedCornerShape(20.dp)).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        var adjust by remember { mutableStateOf(false) }
+        Pill("Anpassen", Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 20.dp)) { adjust = true }
+        if (adjust) PlaybackAdjustDialog(vm) { adjust = false }
+    }
+}
+
+/** Bild/Ton waehrend der Wiedergabe schnell anpassen, ohne den Player zu verlassen. */
+@Composable
+private fun PlaybackAdjustDialog(vm: AppVM, onClose: () -> Unit) {
+    val p = vm.prefs
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Surf2).padding(22.dp).widthIn(min = 320.dp)) {
+            Text("Wiedergabe anpassen", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 14.dp))
+            var enh by remember { mutableStateOf(p.enhance) }
+            Pill("Bildverbesserung: " + when (enh) { "on" -> "An"; "off" -> "Aus"; else -> "Auto" }) {
+                enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
+                p.enhance = enh; vm.engine.setEnhanceNow(enh == "on")
+            }
+            Spacer(Modifier.height(8.dp))
+            var boost by remember { mutableStateOf(p.boost) }
+            Pill("Lautstaerke-Verstaerker: " + if (boost == 0) "Aus" else "+${boost / 5}dB") {
+                boost = (boost + 25) % 125; p.boost = boost; vm.engine.refreshAudioFx()
+            }
+            Spacer(Modifier.height(8.dp))
+            var bass by remember { mutableStateOf(p.bass) }
+            Pill("Bass-Verstaerker: " + if (bass == 0) "Aus" else "+$bass%") {
+                bass = (bass + 25) % 125; p.bass = bass; vm.engine.refreshAudioFx()
+            }
+            Spacer(Modifier.height(16.dp))
+            Pill("Schliessen", primary = true, onClick = onClose)
         }
     }
 }

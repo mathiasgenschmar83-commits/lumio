@@ -115,9 +115,12 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                     val kind = when (t) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
                     val byKind = all.filter { it.kind == kind }
                     val dedup = if (kind == Kind.LIVE) byKind else dedupe(byKind) // Live-Qualitaetsvarianten bewusst behalten
-                    dedup.groupBy { it.group }.entries
+                    val cats = dedup.groupBy { it.group }.entries
                         .sortedWith(compareBy({ !deCategory(it.key) }, { qualityRank(it.key) }, { it.key }))
                         .take(120).map { Rail(it.key, it.value) } // volle Liste - RailRow zeigt in der Reihe nur eine Vorschau
+                    val favSet = prefs.favorites()
+                    val favHere = dedup.filter { it.key in favSet }
+                    if (favHere.isNotEmpty()) listOf(Rail("Favoriten", favHere)) + cats else cats
                 }
             }
         }
@@ -267,7 +270,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun toggleFav(i: Item) { favs.value = prefs.toggleFav(i.key); rebuild() }
+    fun toggleFav(i: Item) { favs.value = prefs.toggleFav(i.key); rebuild(); refreshVisibleRails() }
 
     /** Kanalwechsel innerhalb der Gruppe (Hoch/Runter oder Kanal+/-). */
     fun zap(delta: Int) {
