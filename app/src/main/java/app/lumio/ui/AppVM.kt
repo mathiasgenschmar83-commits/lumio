@@ -105,8 +105,12 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("\\s(19|20)\\d{2}$"), "").replace(Regex("[^\\p{L}\\p{N}]"), "")
 
-    /** Startseite: TMDB-Trends mit der Mediathek abgleichen, statt nach Upload-Datum zu sortieren. */
-    private fun rebuild() {
+    /** Startseite: TMDB-Trends mit der Mediathek abgleichen, statt nach Upload-Datum zu sortieren.
+     *  Bei tausenden Eintraegen ist das rechenintensiv - deshalb im Hintergrund, sonst friert die
+     *  Oberflaeche ein (hat vorher beim Klick auf "Abspielen" zu einem ANR gefuehrt). */
+    private fun rebuild() { viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) { rebuildNow() } }
+
+    private fun rebuildNow() {
         val all = items.value
         if (all.isEmpty()) return
         val movies = all.filter { it.kind == Kind.MOVIE }
