@@ -83,8 +83,32 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    fun setTab(t: Tab) { tab.value = t; refreshVisibleRails() }
-    fun setQuery(q: String) { query.value = q; refreshVisibleRails() }
+    // Fuer Filme/Serien/Live einmal im Hintergrund fertig berechnet und zwischengespeichert.
+    // Vorher wurde bei JEDEM Tab-Klick neu dedupliziert/gruppiert/sortiert - bei tausenden
+    // Eintraegen spuerbar traege ("von Filme auf Serien - passiert erstmal lange nichts").
+    private var tabCache: Map<Tab, List<Rail>> = emptyMap()
+
+    fun setTab(t: Tab) {
+        tab.value = t
+        visibleRails.value = tabCache[t] ?: emptyList()
+        if (t != Tab.HOME && t != Tab.SEARCH && tabCache.isEmpty() && items.value.isNotEmpty()) rebuildTabCache()
+    }
+
+    fun setQuery(q: String) {
+        query.value = q
+        railsJob?.cancel()
+        railsJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val all = items.value
+            visibleRails.value = if (q.isBlank()) emptyList() else {
+                val f = all.filter { it.name.contains(q, true) }
+                listOf(
+                    Rail("Filme", f.filter { it.kind == Kind.MOVIE }.take(60)),
+                    Rail("Serien", f.filter { it.kind == Kind.SERIES }.take(60)),
+                    Rail("Live-TV", f.filter { it.kind == Kind.LIVE }.take(60)),
+                ).filter { it.items.isNotEmpty() }
+            }
+        }
+    }
 
     /** Deutsche Kategorien zuerst, darunter nach Qualitaet sortiert (4K/UHD > FHD > HD > SD/Rest). */
     private fun deCategory(name: String) = Regex("(?i)^\\s*\\[?(de|ger|deutsch)\\b").containsMatchIn(name) || name.contains("Deutschland", true)
@@ -95,34 +119,24 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         else -> 3
     }
 
-    private fun refreshVisibleRails() {
+    private fun rebuildTabCache() {
         railsJob?.cancel()
         railsJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val all = items.value
-            val t = tab.value
-            val q = query.value
-            visibleRails.value = when (t) {
-                Tab.HOME -> homeRails.value
-                Tab.SEARCH -> if (q.isBlank()) emptyList() else {
-                    val f = all.filter { it.name.contains(q, true) }
-                    listOf(
-                        Rail("Filme", f.filter { it.kind == Kind.MOVIE }.take(60)),
-                        Rail("Serien", f.filter { it.kind == Kind.SERIES }.take(60)),
-                        Rail("Live-TV", f.filter { it.kind == Kind.LIVE }.take(60)),
-                    ).filter { it.items.isNotEmpty() }
-                }
-                else -> {
-                    val kind = when (t) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
-                    val byKind = all.filter { it.kind == kind }
-                    val dedup = if (kind == Kind.LIVE) byKind else dedupe(byKind) // Live-Qualitaetsvarianten bewusst behalten
-                    val cats = dedup.groupBy { it.group }.entries
-                        .sortedWith(compareBy({ !deCategory(it.key) }, { qualityRank(it.key) }, { it.key }))
-                        .take(120).map { Rail(it.key, it.value) } // volle Liste - RailRow zeigt in der Reihe nur eine Vorschau
-                    val favSet = prefs.favorites()
-                    val favHere = dedup.filter { it.key in favSet }
-                    if (favHere.isNotEmpty()) listOf(Rail("Favoriten", favHere)) + cats else cats
-                }
+            val favSet = prefs.favorites()
+            val cache = HashMap<Tab, List<Rail>>()
+            for (t in listOf(Tab.MOVIES, Tab.SERIES, Tab.LIVE)) {
+                val kind = when (t) { Tab.MOVIES -> Kind.MOVIE; Tab.SERIES -> Kind.SERIES; else -> Kind.LIVE }
+                val byKind = all.filter { it.kind == kind }
+                val dedup = if (kind == Kind.LIVE) byKind else dedupe(byKind) // Live-Qualitaetsvarianten bewusst behalten
+                val cats = dedup.groupBy { it.group }.entries
+                    .sortedWith(compareBy({ !deCategory(it.key) }, { qualityRank(it.key) }, { it.key }))
+                    .take(120).map { Rail(it.key, it.value) } // volle Liste - RailRow zeigt in der Reihe nur eine Vorschau
+                val favHere = dedup.filter { it.key in favSet }
+                cache[t] = if (favHere.isNotEmpty()) listOf(Rail("Favoriten", favHere)) + cats else cats
             }
+            tabCache = cache
+            if (tab.value != Tab.HOME && tab.value != Tab.SEARCH) visibleRails.value = cache[tab.value] ?: emptyList()
         }
     }
 
@@ -156,7 +170,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             }
             loading.value = false
             rebuild()
-            refreshVisibleRails()
+            rebuildTabCache()
         }
     }
 
@@ -270,7 +284,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun toggleFav(i: Item) { favs.value = prefs.toggleFav(i.key); rebuild(); refreshVisibleRails() }
+    fun toggleFav(i: Item) { favs.value = prefs.toggleFav(i.key); rebuild(); rebuildTabCache() }
 
     /** Kanalwechsel innerhalb der Gruppe (Hoch/Runter oder Kanal+/-). */
     fun zap(delta: Int) {

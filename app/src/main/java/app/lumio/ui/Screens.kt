@@ -126,25 +126,16 @@ fun SetupScreen(vm: AppVM) {
 
             SectionTitle("Bild")
             var enh by remember { mutableStateOf(p.enhance) }
-            Pill("Bildverbesserung: " + when (enh) { "on" -> "An"; "off" -> "Aus"; else -> "Auto (nur wenn das Geraet es schafft)" }) {
-                enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
-                p.enhance = enh
-                if (vm.playing.value != null) vm.engine.setEnhanceNow(enh == "on")
-            }
+            EnhanceRow(enh) { v -> enh = v; p.enhance = v; if (vm.playing.value != null) vm.engine.setEnhanceNow(v == "on") }
 
             SectionTitle("Ton")
             var boost by remember { mutableStateOf(p.boost) }
-            Pill("Lautstaerke-Verstaerker: " + if (boost == 0) "Aus" else "+${boost / 5}dB") {
-                boost = (boost + 25) % 125 // 0,25,50,75,100% -> entspricht 0/5/10/15/20 dB
-                p.boost = boost
-                if (vm.playing.value != null) vm.engine.refreshAudioFx()
+            LevelSlider("Lautstaerke-Verstaerker", boost, { "+${it / 5}dB" }) {
+                boost = it; p.boost = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
             }
-            Spacer(Modifier.height(8.dp))
             var bass by remember { mutableStateOf(p.bass) }
-            Pill("Bass-Verstaerker: " + if (bass == 0) "Aus" else "+$bass%") {
-                bass = (bass + 25) % 125
-                p.bass = bass
-                if (vm.playing.value != null) vm.engine.refreshAudioFx()
+            LevelSlider("Bass-Verstaerker", bass, { "+$it%" }) {
+                bass = it; p.bass = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
             }
             err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(20.dp))
@@ -159,6 +150,38 @@ fun SetupScreen(vm: AppVM) {
  * TV-taugliches Eingabefeld: zeigt nur eine Zeile, die man mit der Fernbedienung ueberspringen kann,
  * ohne dass dabei die Tastatur aufspringt. Erst ein Klick/OK oeffnet einen Dialog mit Tastatur.
  */
+/** Echter Stufenregler mit Prozentanzeige statt eines Buttons, der nur Textfetzen durchklickt. */
+@Composable
+private fun LevelSlider(label: String, percent: Int, suffix: (Int) -> String, onChange: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (percent == 0) "Aus" else suffix(percent), color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        androidx.compose.material3.Slider(
+            value = percent.toFloat(), onValueChange = { onChange((it / 25f).toInt() * 25) },
+            valueRange = 0f..100f, steps = 3,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0x26FFFFFF),
+            ),
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+/** Drei echte, klar beschriftete Optionen statt einem einzelnen Durchklick-Button. */
+@Composable
+private fun EnhanceRow(value: String, onChange: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("Bildverbesserung", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Aus", primary = value == "off") { onChange("off") }
+            Pill("Auto", primary = value == "auto") { onChange("auto") }
+            Pill("An", primary = value == "on") { onChange("on") }
+        }
+    }
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(
@@ -288,28 +311,30 @@ val LogoAmber = Color(0xFFFFB84D)
  *  auf einer eigenen dunklen Plakette mit duennem Verlaufsrahmen statt reinem Text ohne Hintergrund. */
 @Composable
 fun Wordmark(fontSize: androidx.compose.ui.unit.TextUnit = 38.sp, modifier: Modifier = Modifier, plate: Boolean = true) {
-    val grad = Brush.linearGradient(listOf(LogoTeal, LogoViolet, LogoAmber))
-    val style = androidx.compose.ui.text.TextStyle(fontSize = fontSize, brush = grad)
-    val ringBox = (fontSize.value * 1.05f).dp
+    // Serioes statt bunt: Schrift einfarbig hell, nur die Ringe/das X in einem einzigen Akzent -
+    // kein Regenbogen-Verlauf mehr ueber den ganzen Namen (sah nach "Streamer-Studio-Deko" aus).
+    val style = androidx.compose.ui.text.TextStyle(
+        fontSize = fontSize, color = Color(0xFFEDEFF3), fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+    )
+    val ringBox = (fontSize.value * 1.0f).dp
     val content: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("L", fontWeight = FontWeight.Black, style = style)
-            Spacer(Modifier.width((fontSize.value * 0.02f).dp))
-            LinkedRings(ringBox, grad)
-            Spacer(Modifier.width((fontSize.value * 0.02f).dp))
-            Text("Mi", fontWeight = FontWeight.Black, letterSpacing = 0.3.sp, style = style)
-            Text("X", fontWeight = FontWeight.Black, style = androidx.compose.ui.text.TextStyle(
-                fontSize = fontSize, brush = Brush.linearGradient(listOf(LogoAmber, LogoViolet)),
-            ))
+            Text("L", fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, style = style)
+            Spacer(Modifier.width((fontSize.value * 0.015f).dp))
+            LinkedRings(ringBox, Brush.linearGradient(listOf(LogoTeal, LogoTeal)))
+            Spacer(Modifier.width((fontSize.value * 0.015f).dp))
+            Text("Mi", fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp, style = style)
+            Text("X", fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp,
+                style = style.copy(color = LogoTeal))
         }
     }
     if (!plate) { Box(modifier) { content() }; return }
-    val padH = (fontSize.value * 0.4f).dp; val padV = (fontSize.value * 0.22f).dp
-    val shape = RoundedCornerShape((fontSize.value * 0.35f).dp)
+    val padH = (fontSize.value * 0.38f).dp; val padV = (fontSize.value * 0.2f).dp
+    val shape = RoundedCornerShape((fontSize.value * 0.16f).dp) // dezent statt stark abgerundet - wirkt ernster
     Box(
         modifier
-            .background(Brush.linearGradient(listOf(Color(0xFF0C1016), Color(0xFF161022))), shape)
-            .border(1.dp, Brush.linearGradient(listOf(LogoTeal.copy(alpha = 0.6f), LogoAmber.copy(alpha = 0.6f))), shape)
+            .background(Color(0xFF101216), shape)
+            .border(1.dp, Color(0xFF2A2E36), shape)
             .padding(horizontal = padH, vertical = padV),
     ) { content() }
 }
@@ -362,8 +387,10 @@ private fun Hero(vm: AppVM, wide: Boolean) {
     Box(Modifier.fillMaxWidth().height(h).background(Surf)) {
         val img = tm?.backdrop ?: (if (focus == item) meta?.poster else null) ?: item?.logo
         if (img != null) AsyncImage(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.7f)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Bg, Color(0x990B0D12), Color.Transparent))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Bg)))
+        // Kein horizontaler Verlauf mehr - auf manchen TVs sorgte der nahe-schwarze Mehrfarbverlauf
+        // fuer sichtbare Streifenbildung (Color-Banding) quer ueber den Bildschirm.
+        Box(Modifier.fillMaxSize().background(Color(0x4D000000)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Bg)))
         Box(Modifier.align(Alignment.TopStart)) { TopBar(vm) }
         if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 16.dp).widthIn(max = 600.dp)) {
             Text(tm?.title ?: item.cleanTitle, color = Color.White, fontSize = if (wide) 38.sp else 28.sp, fontWeight = FontWeight.ExtraBold,
@@ -559,23 +586,14 @@ private fun PlaybackAdjustDialog(vm: AppVM, onClose: () -> Unit) {
     val p = vm.prefs
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(Surf2).padding(22.dp).widthIn(min = 320.dp)) {
-            Text("Wiedergabe anpassen", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 14.dp))
+            Text("Wiedergabe anpassen", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 10.dp))
             var enh by remember { mutableStateOf(p.enhance) }
-            Pill("Bildverbesserung: " + when (enh) { "on" -> "An"; "off" -> "Aus"; else -> "Auto" }) {
-                enh = when (enh) { "auto" -> "on"; "on" -> "off"; else -> "auto" }
-                p.enhance = enh; vm.engine.setEnhanceNow(enh == "on")
-            }
-            Spacer(Modifier.height(8.dp))
+            EnhanceRow(enh) { v -> enh = v; p.enhance = v; vm.engine.setEnhanceNow(v == "on") }
             var boost by remember { mutableStateOf(p.boost) }
-            Pill("Lautstaerke-Verstaerker: " + if (boost == 0) "Aus" else "+${boost / 5}dB") {
-                boost = (boost + 25) % 125; p.boost = boost; vm.engine.refreshAudioFx()
-            }
-            Spacer(Modifier.height(8.dp))
+            LevelSlider("Lautstaerke-Verstaerker", boost, { "+${it / 5}dB" }) { boost = it; p.boost = it; vm.engine.refreshAudioFx() }
             var bass by remember { mutableStateOf(p.bass) }
-            Pill("Bass-Verstaerker: " + if (bass == 0) "Aus" else "+$bass%") {
-                bass = (bass + 25) % 125; p.bass = bass; vm.engine.refreshAudioFx()
-            }
-            Spacer(Modifier.height(16.dp))
+            LevelSlider("Bass-Verstaerker", bass, { "+$it%" }) { bass = it; p.bass = it; vm.engine.refreshAudioFx() }
+            Spacer(Modifier.height(10.dp))
             Pill("Schliessen", primary = true, onClick = onClose)
         }
     }
