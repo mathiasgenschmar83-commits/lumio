@@ -395,7 +395,6 @@ private fun openTrailer(ctx: android.content.Context, idOrUrl: String) {
 
 // ---------------------------------------------------------------- Kategorie (volle Seite)
 
-@Composable
 private enum class SortBy(val label: String) { DEFAULT("Standard"), NEW("Neu zuerst"), RATING("Beste Bewertung"), AZ("A-Z") }
 
 @Composable
