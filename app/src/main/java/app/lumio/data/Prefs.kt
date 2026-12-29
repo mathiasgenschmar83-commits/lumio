@@ -22,6 +22,9 @@ class Prefs(ctx: Context) {
     var enhance: String get() = s("enhance", "auto"); set(v) = put("enhance", v)   // auto | on | off
     var boost: Int get() = p.getInt("boost", 0); set(v) = p.edit().putInt("boost", v).apply()   // 0..100 % Lautstaerke-Verstaerkung
     var bass: Int get() = p.getInt("bass", 0); set(v) = p.edit().putInt("bass", v).apply()       // 0..100 % Bass-Verstaerkung
+    var simpleMode: Boolean get() = p.getBoolean("simple", false); set(v) = p.edit().putBoolean("simple", v).apply()
+    var showHints: Boolean get() = p.getBoolean("hints", true); set(v) = p.edit().putBoolean("hints", v).apply()
+    var onboarded: Boolean get() = p.getBoolean("onboarded", false); set(v) = p.edit().putBoolean("onboarded", v).apply()
     var tmdbKey: String get() = s("tmdb"); set(v) = put("tmdb", v)
 
     val configured: Boolean

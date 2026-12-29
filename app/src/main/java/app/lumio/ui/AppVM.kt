@@ -83,6 +83,17 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         load()
     }
 
+    /** Nur den Zugang neu setzen - fuer das kategorisierte Einstellungsmenue, ohne die Metadaten-Keys anzufassen. */
+    fun saveAccount(mode: String, server: String, user: String, pass: String, m3u: String) {
+        prefs.mode = mode; prefs.server = server.trim(); prefs.user = user.trim(); prefs.pass = pass.trim(); prefs.m3u = m3u.trim()
+        load()
+    }
+
+    fun saveMeta(tmdb: String, omdb: String) {
+        prefs.tmdbKey = tmdb.trim(); prefs.omdbKey = omdb.trim()
+        loadTmdb()
+    }
+
     // Fuer Filme/Serien/Live einmal im Hintergrund fertig berechnet und zwischengespeichert.
     // Vorher wurde bei JEDEM Tab-Klick neu dedupliziert/gruppiert/sortiert - bei tausenden
     // Eintraegen spuerbar traege ("von Filme auf Serien - passiert erstmal lange nichts").

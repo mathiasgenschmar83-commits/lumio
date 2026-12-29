@@ -69,14 +69,20 @@ fun LumioApp(vm: AppVM) {
 
 @Composable
 fun SetupScreen(vm: AppVM) {
+    // Vor dem ersten Login nur das Login-Formular (nichts zu kategorisieren).
+    // Danach, wenn man ueber "Optionen" reinkommt: richtiges Einstellungsmenue mit Kategorien zum
+    // Reinklicken, wie bei TiviMate - nicht alles auf einer langen Seite durcheinander.
+    if (!vm.prefs.configured) LoginScreen(vm) else SettingsMenu(vm)
+}
+
+@Composable
+private fun LoginScreen(vm: AppVM) {
     val p = vm.prefs
     var xt by remember { mutableStateOf(p.mode != "m3u") }
     var server by remember { mutableStateOf(p.server) }
     var user by remember { mutableStateOf(p.user) }
     var pass by remember { mutableStateOf(p.pass) }
     var m3u by remember { mutableStateOf(p.m3u) }
-    var omdb by remember { mutableStateOf(p.omdbKey) }
-    var tmdb by remember { mutableStateOf(p.tmdbKey) }
     val err by vm.error.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     var phoneUrl by remember { mutableStateOf<String?>(null) }
@@ -104,9 +110,7 @@ fun SetupScreen(vm: AppVM) {
                 Spacer(Modifier.height(18.dp))
             }
             Wordmark(fontSize = 44.sp)
-            Text("Optionen", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-
-            SectionTitle("Zugang")
+            Text("Mit deinem IPTV-Zugang anmelden", color = Dim, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Xtream-Login", primary = xt) { xt = true }
                 Pill("M3U-Link", primary = !xt) { xt = false }
@@ -119,31 +123,142 @@ fun SetupScreen(vm: AppVM) {
             } else {
                 Field(m3u, { m3u = it }, "M3U-URL")
             }
-
-            SectionTitle("Startseite & Bewertungen")
-            Field(tmdb, { tmdb = it }, "TMDB-Key (aktuelle Trends)")
-            Field(omdb, { omdb = it }, "OMDb-Key (IMDb-Wertung)")
-
-            SectionTitle("Bild")
-            var enh by remember { mutableStateOf(p.enhance) }
-            EnhanceRow(enh) { v -> enh = v; p.enhance = v; if (vm.playing.value != null) vm.engine.setEnhanceNow(v == "on") }
-
-            SectionTitle("Ton")
-            var boost by remember { mutableStateOf(p.boost) }
-            LevelSlider("Lautstaerke-Verstaerker", boost, { "+${it / 5}dB" }) {
-                boost = it; p.boost = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
-            }
-            var bass by remember { mutableStateOf(p.bass) }
-            LevelSlider("Bass-Verstaerker", bass, { "+$it%" }) {
-                bass = it; p.bass = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
-            }
             err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(20.dp))
             Pill(if (loading) "Verbinde ..." else "Anmelden", primary = true) {
-                if (!loading) vm.save(if (xt) "xtream" else "m3u", server, user, pass, m3u, omdb, tmdb)
+                if (!loading) vm.save(if (xt) "xtream" else "m3u", server, user, pass, m3u, p.omdbKey, p.tmdbKey)
             }
         }
     }
+}
+
+// ---------------------------------------------------------------- Einstellungen (Kategorien)
+
+private enum class SettingsSection(val title: String, val subtitle: String) {
+    ACCOUNT("Zugang", "Server, Benutzername, Passwort"),
+    VIDEO("Bild", "Bildverbesserung"),
+    AUDIO("Ton", "Lautstaerke- und Bass-Verstaerker"),
+    META("Startseite & Bewertungen", "TMDB- und OMDb-Keys"),
+    HELP("Hilfe & Info", "Einfachmodus, Erklaer-Hinweise, Version"),
+}
+
+@Composable
+private fun SettingsMenu(vm: AppVM) {
+    var section by remember { mutableStateOf<SettingsSection?>(null) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
+            Spacer(Modifier.height(16.dp))
+            Wordmark(fontSize = 32.sp)
+            Spacer(Modifier.height(18.dp))
+            section?.let { s ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
+                    Pill("‹ Zurueck") { section = null }
+                    Text(s.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp))
+                }
+                when (s) {
+                    SettingsSection.ACCOUNT -> AccountSection(vm)
+                    SettingsSection.VIDEO -> VideoSection(vm)
+                    SettingsSection.AUDIO -> AudioSection(vm)
+                    SettingsSection.META -> MetaSection(vm)
+                    SettingsSection.HELP -> HelpSection(vm)
+                }
+            } ?: run {
+                Text("Einstellungen", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                SettingsSection.values().forEach { s -> CategoryRow(s.title, s.subtitle) { section = s } }
+                Spacer(Modifier.height(18.dp))
+                Pill("‹ Zurueck zur App") { vm.settings.value = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryRow(title: String, subtitle: String, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(shape).background(if (f) Surf2 else Color.Transparent)
+            .onFocusChanged { f = it.isFocused }.clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = Dim, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+        Text("›", color = if (f) Accent else Dim, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AccountSection(vm: AppVM) {
+    val p = vm.prefs
+    var xt by remember { mutableStateOf(p.mode != "m3u") }
+    var server by remember { mutableStateOf(p.server) }
+    var user by remember { mutableStateOf(p.user) }
+    var pass by remember { mutableStateOf(p.pass) }
+    var m3u by remember { mutableStateOf(p.m3u) }
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val err by vm.error.collectAsStateWithLifecycle()
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Pill("Xtream-Login", primary = xt) { xt = true }
+        Pill("M3U-Link", primary = !xt) { xt = false }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (xt) {
+        if (app.lumio.BuildConfig.DEFAULT_SERVER.isBlank()) Field(server, { server = it }, "Server (z.B. http://example.com:8080)")
+        Field(user, { user = it }, "Benutzername")
+        Field(pass, { pass = it }, "Passwort", secret = true)
+    } else {
+        Field(m3u, { m3u = it }, "M3U-URL")
+    }
+    err?.let { Text(it, color = Err, modifier = Modifier.padding(top = 8.dp)) }
+    Spacer(Modifier.height(14.dp))
+    Pill(if (loading) "Verbinde ..." else "Speichern & neu laden", primary = true) {
+        if (!loading) vm.saveAccount(if (xt) "xtream" else "m3u", server, user, pass, m3u)
+    }
+}
+
+@Composable
+private fun VideoSection(vm: AppVM) {
+    val p = vm.prefs
+    var enh by remember { mutableStateOf(p.enhance) }
+    EnhanceRow(enh) { v -> enh = v; p.enhance = v; if (vm.playing.value != null) vm.engine.setEnhanceNow(v == "on") }
+}
+
+@Composable
+private fun AudioSection(vm: AppVM) {
+    val p = vm.prefs
+    var boost by remember { mutableStateOf(p.boost) }
+    LevelSlider("Lautstaerke-Verstaerker", boost, { "+${it / 5}dB" }) {
+        boost = it; p.boost = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
+    }
+    var bass by remember { mutableStateOf(p.bass) }
+    LevelSlider("Bass-Verstaerker", bass, { "+$it%" }) {
+        bass = it; p.bass = it; if (vm.playing.value != null) vm.engine.refreshAudioFx()
+    }
+}
+
+@Composable
+private fun MetaSection(vm: AppVM) {
+    val p = vm.prefs
+    var tmdb by remember { mutableStateOf(p.tmdbKey) }
+    var omdb by remember { mutableStateOf(p.omdbKey) }
+    Field(tmdb, { tmdb = it }, "TMDB-Key (aktuelle Trends)")
+    Field(omdb, { omdb = it }, "OMDb-Key (IMDb-Wertung)")
+    Spacer(Modifier.height(10.dp))
+    Pill("Speichern", primary = true) { vm.saveMeta(tmdb, omdb) }
+}
+
+@Composable
+private fun HelpSection(vm: AppVM) {
+    val p = vm.prefs
+    var simple by remember { mutableStateOf(p.simpleMode) }
+    Pill("Einfachmodus: " + if (simple) "An" else "Aus") { simple = !simple; p.simpleMode = simple }
+    Spacer(Modifier.height(8.dp))
+    var hints by remember { mutableStateOf(p.showHints) }
+    Pill("Erklaer-Hinweise: " + if (hints) "An" else "Aus") { hints = !hints; p.showHints = hints }
+    Spacer(Modifier.height(16.dp))
+    Text("LOOMiX " + app.lumio.BuildConfig.VERSION_NAME, color = Dim, fontSize = 13.sp)
 }
 
 /**
@@ -553,13 +668,21 @@ fun PlayerScreen(vm: AppVM) {
             }
         },
     ) {
+        // Eigene Bedienelemente (Anpassen-Knopf etc.) blenden sich zusammen mit den normalen
+        // Player-Controls aus und ein - vorher stand "Anpassen" die ganze Zeit sichtbar da.
+        var controlsVisible by remember { mutableStateOf(true) }
         AndroidView(
             factory = { c ->
                 // Aus XML aufblasen statt in Code zu bauen: nur so laesst sich TextureView statt SurfaceView
                 // erzwingen - SurfaceView haengt sich auf diesem Chipsatz beim Verlassen manchmal auf
                 // ("Detaching surface timed out"), TextureView hat dieses Problem nicht.
                 val v = android.view.LayoutInflater.from(c).inflate(app.lumio.R.layout.player_view, null) as PlayerView
-                v.apply { player = vm.engine.player; keepScreenOn = true; controllerShowTimeoutMs = 4000 }
+                v.apply {
+                    player = vm.engine.player; keepScreenOn = true; controllerShowTimeoutMs = 4000
+                    setControllerVisibilityListener(
+                        PlayerView.ControllerVisibilityListener { vis -> controlsVisible = vis == android.view.View.VISIBLE },
+                    )
+                }
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
@@ -569,13 +692,20 @@ fun PlayerScreen(vm: AppVM) {
                 modifier = Modifier.align(Alignment.BottomStart).padding(28.dp)
                     .clip(RoundedCornerShape(14.dp)).background(Color(0xCC000000)).padding(horizontal = 18.dp, vertical = 12.dp))
         }
+        // Statusmeldungen (z.B. "Verbindung wackelt") bleiben immer sichtbar - das ist wichtige
+        // Rueckmeldung, kein Bedienelement. Nur das Anpassen-Menue blendet sich mit aus/ein.
         if (status.isNotEmpty()) {
             Text(status, color = Color.White, fontSize = 14.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
                     .clip(RoundedCornerShape(20.dp)).background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 8.dp))
         }
         var adjust by remember { mutableStateOf(false) }
-        Pill("Anpassen", Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 20.dp)) { adjust = true }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controlsVisible, modifier = Modifier.align(Alignment.TopEnd),
+            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut(),
+        ) {
+            Pill("Anpassen", Modifier.padding(top = 20.dp, end = 20.dp)) { adjust = true }
+        }
         if (adjust) PlaybackAdjustDialog(vm) { adjust = false }
     }
 }
